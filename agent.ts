@@ -21,7 +21,7 @@ import { argument, argumentCount, exitProcess } from "estatic:process";
 import { readFileSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt, toString } from "estatic:number";
-import { loadPlugin, pluginName, pluginProvides, pluginDescribe, configurePlugin, callPlugin } from "./lib/plugin/plugin";
+import { loadPlugin, pluginName, pluginProvides, pluginDescribe, configurePlugin, callPlugin } from "estatic:plugin";
 
 function fail(message: string): void {
   printError("agent: " + message);

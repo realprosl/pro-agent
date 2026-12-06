@@ -1,34 +1,38 @@
-# pro-agent: agente con plugins dinámicos
+# pro-agent: agente con plugins dinámicos, todo en Estatic
 
-Un agente básico donde todo lo sustituible es un **plugin**: una librería
-dinámica (`.so` / `.dylib`) cargada con `dlopen` a través de `lib/plugin` (binding propia).
-El núcleo (`agent.ts`, en Estatic) solo carga plugins, registra los servicios que
-ofrecen y ejecuta el bucle *modelo → herramienta → modelo*.
+Un agente básico donde todo lo sustituible es un **plugin**: una librería dinámica
+(`.so` / `.dylib`) escrita **solo en Estatic** y cargada con `estatic:plugin`
+(biblioteca estándar del dialecto, ver `docs/plugins.md` en estatic_ts). El núcleo
+(`agent.ts`) solo carga plugins, registra los servicios que ofrecen y ejecuta el bucle
+*modelo → herramienta → modelo*.
 
-| Servicio | Quién lo ofrece | Qué hace |
+| Servicio | Plugin | Qué hace |
 |---|---|---|
-| `llm` | `llm_mock`, `llm_deepseek` | recibe la transcripción y responde texto o pide una herramienta |
-| `tool:<nombre>` | `tool_time`, `tool_files` | ejecuta una herramienta |
-| `session:append` | `session_log` | guarda cada mensaje (opcional) |
+| `llm` | `plugins/llm_mock.ts`, `plugins/llm_deepseek.ts` | recibe la transcripción y responde texto o pide una herramienta |
+| `tool:<nombre>` | `plugins/tool_time.ts`, `plugins/tool_files.ts` | ejecuta una herramienta |
+| `session:append` | `plugins/session_log.ts` | guarda cada mensaje (opcional) |
 
-Cambiar de modelo, quitar una herramienta o añadir otra es editar el `.conf`:
-no hay que recompilar el agente.
+Cambiar de modelo, quitar una herramienta o añadir otra es editar el `.conf`: no hay que
+recompilar el agente.
+
+## Requisitos
+
+Un `etsc` que incluya `estatic:plugin`, `g++` y `curl` (solo para el plugin de DeepSeek). Mientras
+esa binding no esté en la versión instalada, apunta `ESTC_ROOT` a un clon de estatic_ts que la tenga.
 
 ## Probarlo
 
 ```bash
-./build.sh                               # compila los plugins a build/
-etsc build --config estatic.config.json      # genera build/agent
-build/agent mock.conf "¿qué hora es?"      # modelo simulado, sin red
+./build.sh                                       # plugins/*.ts -> build/lib*.so
+etsc build agent.ts --binary build/agent
+build/agent mock.conf "¿qué hora es?"            # modelo simulado, sin red
 build/agent mock.conf "lee mock.conf"
 
-export DEEPSEEK_API_KEY=...                           # con DeepSeek (necesita curl)
+export DEEPSEEK_API_KEY=...                      # con DeepSeek
 build/agent deepseek.conf "¿qué ficheros hay en la carpeta plugins?"
 
-./test.sh                                # pruebas (incluye un servidor falso de la API)
+./test.sh                                        # pruebas (incluye un servidor falso de la API)
 ```
-
-Requiere `etsc` instalado, `g++`, y `curl` solo para el plugin de DeepSeek.
 
 ## Configuración
 
@@ -39,35 +43,40 @@ plugin build/libllm_mock.so    # ruta relativa a la carpeta del .conf
 option max_steps 6             # opción: la reciben el núcleo y TODOS los plugins
 ```
 
-Opciones del núcleo: `max_steps` (8 por defecto) y `system` (mensaje de sistema).
-Opciones de los plugins incluidos: `llm_model` (obligatoria con DeepSeek),
-`llm_base_url`, `tool_root` (carpeta fuera de la cual no se lee), `session_file`.
+Opciones del núcleo: `max_steps` (8 por defecto) y `system` (mensaje de sistema). Opciones de
+los plugins incluidos: `llm_model` (obligatoria con DeepSeek; cambia el valor de `deepseek.conf`
+por el modelo que uses), `llm_base_url`, `tool_root` (carpeta fuera de la cual no se lee),
+`session_file`.
 
 ## Escribir un plugin
 
-Basta con incluir `lib/plugin/native/ets_plugin.h` y exportar
-`ets_plugin_entry`, que devuelve una `EtsPlugin` (nombre, servicios que ofrece,
-descripción, `configure` opcional, `call` y `release`). Mira `plugins/tool_time.cpp`:
-son unas 20 líneas. La ABI es C, así que sirve cualquier lenguaje que exporte
-símbolos C.
+Un fichero `.ts` que llama a `definePlugin` (y, si quiere opciones, a `onConfigure`). Ejemplo mínimo,
+`plugins/tool_time.ts`:
 
-Protocolo (todo texto, sin NUL):
+```ts
+import { definePlugin } from "estatic:plugin";
+function call(service: string, payload: string): Result<string> { return ok("..."); }
+definePlugin("tool-time", "tool:time", "tool:time: devuelve la hora", call);
+```
 
-- `llm` recibe registros `<rol> <bytes>\n<contenido>\n` (roles `system`, `user`,
-  `assistant`, `tool`) y responde `text\n<contenido>` o `tool\n<herramienta>\n<argumento>`.
+Se compila con `etsc build x.ts --cxx-flag -fPIC --link-flag -shared --binary build/libx.so`
+(`./build.sh` lo hace para todos). No hay C++ en el proyecto.
+
+Protocolo (todo texto):
+
+- `llm` recibe registros `<rol> <bytes>\n<contenido>\n` (roles `system`, `user`, `assistant`,
+  `tool`) y responde `text\n<contenido>` o `tool\n<herramienta>\n<argumento>`.
 - `tool:<nombre>` recibe el argumento y devuelve el resultado.
-- Los errores se devuelven por `*error` (nunca excepciones a través de la frontera).
+- Los errores van en el `Result`, nunca como excepciones.
 
 ## Límites y seguridad
 
-- Un plugin es **código nativo con todos los permisos del proceso**: carga solo
-  plugins en los que confíes. No hay aislamiento.
-- `tool_files` rechaza rutas que salgan de `tool_root` (`..`, enlaces simbólicos,
-  rutas absolutas) y lee como mucho 64 KiB. No hay herramienta para ejecutar órdenes.
-- El plugin de DeepSeek pasa la clave a `curl` por un fichero temporal `0600`, no por la
-  línea de órdenes. Las herramientas se piden con una línea `CALL <herramienta> <argumento>`
-  (protocolo de texto, no las herramientas nativas de la API).
+- Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
+  confianza. No hay aislamiento.
+- `tool_files` rechaza rutas que salgan de `tool_root` (`..`, enlaces simbólicos, rutas absolutas),
+  lee como mucho 64 KiB y no admite ficheros de más de 1 MiB. No hay herramienta para ejecutar órdenes.
+- El plugin de DeepSeek pasa la clave y el cuerpo a `curl` por stdin, no por la línea de órdenes.
+  Las herramientas se piden con una línea `CALL <herramienta> <argumento>` (protocolo de texto, no las
+  herramientas nativas de la API). Probado contra un servidor falso, no contra la API real.
 - Los plugins se cargan una vez al arrancar; no hay recarga en caliente.
-- Un plugin y el programa comparten la libc. Si un plugin usa otro runtime de C++, no pases
-  objetos de C++ por la ABI: solo texto.
-- Solo Linux y macOS.
+- `tool_files` usa el binario `realpath`. Solo Linux y macOS (probado en Linux).

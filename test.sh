@@ -13,7 +13,7 @@ expect() { # descripción, texto esperado, salida real
 }
 
 "$here/build.sh" >/dev/null
-(cd "$here" && etsc build --config estatic.config.json --binary "$work/agent" >/dev/null)
+(cd "$here" && etsc build agent.ts --binary "$work/agent" --no-progress >/dev/null)
 cd "$here"
 
 # 1. Modelo simulado + herramientas
