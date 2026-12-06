@@ -4,10 +4,11 @@
 //   - tras una herramienta             -> responde con su resultado
 //   - en cualquier otro caso           -> repite lo que dijo el usuario
 // Respuesta: "text\n<contenido>" o "tool\n<herramienta>\n<argumento>".
-import { definePlugin } from "estatic:plugin";
 import { parseTranscript } from "../common";
 
-function call(service: string, payload: string): Result<string> {
+@dlexport("plugin_info") function info(): string { return "llm-mock\nllm\nllm: modelo simulado (pruebas sin red)"; }
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service != "llm") return err<string>("servicio desconocido: " + service);
   const parsed = parseTranscript(payload);
   if (parsed.isOk() == false) return err<string>(parsed.error());
@@ -23,4 +24,3 @@ function call(service: string, payload: string): Result<string> {
   return ok("text\neco: " + last);
 }
 
-definePlugin("llm-mock", "llm", "llm: modelo simulado (pruebas sin red)", call);

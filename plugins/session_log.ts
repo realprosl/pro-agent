@@ -1,17 +1,18 @@
 // Plugin "session:append": añade cada mensaje a un fichero de texto (opción
 // session_file). Sin session_file no hace nada. Payload: "<rol>\n<contenido>".
 import { appendFileSync } from "estatic:fs";
-import { definePlugin, onConfigure } from "estatic:plugin";
 import { option } from "../common";
+
+@dlexport("plugin_info") function info(): string { return "session-log\nsession:append\nsession:append: guarda un mensaje en el fichero de sesión"; }
 
 let file: string = "";
 
-function configure(options: string): Result<string> {
+@dlexport("plugin_configure") function configure(options: string): Result<string> {
   file = option(options, "session_file", "");
   return ok("");
 }
 
-function call(service: string, payload: string): Result<string> {
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service != "session:append") return err<string>("servicio desconocido: " + service);
   if (file.length == 0) return ok("");
   const eol: number = payload.indexOf("\n");
@@ -22,5 +23,3 @@ function call(service: string, payload: string): Result<string> {
   return ok("");
 }
 
-onConfigure(configure);
-definePlugin("session-log", "session:append", "session:append: guarda un mensaje en el fichero de sesión", call);

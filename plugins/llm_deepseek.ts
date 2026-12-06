@@ -11,13 +11,14 @@
 import { spawnSync } from "estatic:child_process";
 import { parseInt, toString } from "estatic:number";
 import process from "estatic:process";
-import { definePlugin, onConfigure } from "estatic:plugin";
 import { option, parseTranscript } from "../common";
+
+@dlexport("plugin_info") function info(): string { return "llm-deepseek\nllm\nllm: DeepSeek (API compatible con chat/completions, vía curl)"; }
 
 let model: string = "";
 let baseUrl: string = "https://api.deepseek.com";
 
-function configure(options: string): Result<string> {
+@dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "llm_model", "");
   const url: string = option(options, "llm_base_url", "");
   if (url.length > 0) baseUrl = url;
@@ -114,7 +115,7 @@ function curlString(s: string): string {
   return out + s.substring(run) + "\"";
 }
 
-function call(service: string, payload: string): Result<string> {
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service != "llm") return err<string>("servicio desconocido: " + service);
   const key: string = process.env["DEEPSEEK_API_KEY"] ?? "";
   if (key.length == 0) return err<string>("falta la variable de entorno DEEPSEEK_API_KEY");
@@ -161,5 +162,3 @@ function call(service: string, payload: string): Result<string> {
   return ok("text\n" + text);
 }
 
-onConfigure(configure);
-definePlugin("llm-deepseek", "llm", "llm: DeepSeek (API compatible con chat/completions, vía curl)", call);

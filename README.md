@@ -1,10 +1,10 @@
 # pro-agent: agente con plugins dinámicos, todo en Estatic
 
-Un agente básico donde todo lo sustituible es un **plugin**: una librería dinámica
-(`.so` / `.dylib`) escrita **solo en Estatic** y cargada con `estatic:plugin`
-(biblioteca estándar del dialecto, ver `docs/plugins.md` en estatic_ts). El núcleo
-(`agent.ts`) solo carga plugins, registra los servicios que ofrecen y ejecuta el bucle
-*modelo → herramienta → modelo*.
+Un agente básico donde todo lo sustituible es un **plugin**. «Plugin» es una convención
+**de este agente**, no de Estatic: un plugin es una librería dinámica escrita **solo en Estatic**
+(`etsc build --shared`, funciones marcadas con `@dlexport`) que el agente carga con la
+biblioteca estándar `estatic:dynlib`. El núcleo (`agent.ts`, `host.ts`) carga plugins, registra
+los servicios que ofrecen y ejecuta el bucle *modelo → herramienta → modelo*.
 
 | Servicio | Plugin | Qué hace |
 |---|---|---|
@@ -17,8 +17,9 @@ recompilar el agente.
 
 ## Requisitos
 
-Un `etsc` que incluya `estatic:plugin`, `g++` y `curl` (solo para el plugin de DeepSeek). Mientras
-esa binding no esté en la versión instalada, apunta `ESTC_ROOT` a un clon de estatic_ts que la tenga.
+Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib` (véase `docs/dynamic-libraries.md` en
+estatic_ts; mientras no esté en la versión instalada, apunta `ESTC_ROOT` a un clon que lo tenga),
+`g++` y `curl` (solo para el plugin de DeepSeek).
 
 ## Probarlo
 
@@ -50,17 +51,18 @@ por el modelo que uses), `llm_base_url`, `tool_root` (carpeta fuera de la cual n
 
 ## Escribir un plugin
 
-Un fichero `.ts` que llama a `definePlugin` (y, si quiere opciones, a `onConfigure`). Ejemplo mínimo,
-`plugins/tool_time.ts`:
+Un fichero `.ts` que exporta con `@dlexport` estas funciones (la convención del agente, ver
+`host.ts`): `plugin_info()` devuelve `nombre\nservicios separados por comas\ndescripciones`;
+`plugin_configure(opciones)` (opcional) recibe las opciones; `plugin_call(servicio, carga)` atiende un
+servicio. Ejemplo mínimo:
 
 ```ts
-import { definePlugin } from "estatic:plugin";
-function call(service: string, payload: string): Result<string> { return ok("..."); }
-definePlugin("tool-time", "tool:time", "tool:time: devuelve la hora", call);
+@dlexport("plugin_info") function info(): string { return "tool-time\ntool:time\ntool:time: devuelve la hora"; }
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> { return ok("..."); }
 ```
 
-Se compila con `etsc build x.ts --cxx-flag -fPIC --link-flag -shared --binary build/libx.so`
-(`./build.sh` lo hace para todos). No hay C++ en el proyecto.
+Se compila con `etsc build x.ts --shared --binary build/libx.so` (`./build.sh` lo hace para todos).
+No hay C++ en el proyecto.
 
 Protocolo (todo texto):
 

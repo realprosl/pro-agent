@@ -3,8 +3,9 @@
 // rechaza lo que salga de la raíz (.., enlaces simbólicos, rutas absolutas).
 import { readFileSync, readdirSync, statSync } from "estatic:fs";
 import { spawnSync } from "estatic:child_process";
-import { definePlugin, onConfigure } from "estatic:plugin";
 import { option } from "../common";
+
+@dlexport("plugin_info") function info(): string { return "tool-files\ntool:read_file,tool:list_dir\ntool:read_file: lee un fichero de texto; el argumento es su ruta relativa\ntool:list_dir: lista una carpeta; el argumento es su ruta relativa (vacío = la raíz)"; }
 
 let root: string = ".";
 const maxRead: number = 65536;
@@ -16,7 +17,7 @@ function realPath(path: string): string {
   return r.stdout.trim();
 }
 
-function configure(options: string): Result<string> {
+@dlexport("plugin_configure") function configure(options: string): Result<string> {
   const wanted: string = option(options, "tool_root", ".");
   const real: string = realPath(wanted);
   if (real.length == 0) return err<string>("tool_root no existe: " + wanted);
@@ -31,7 +32,7 @@ function inside(relative: string): string {
   return "";
 }
 
-function call(service: string, payload: string): Result<string> {
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   let arg: string = payload.trim();
   if (arg.length == 0) arg = ".";
   const real: string = inside(arg);
@@ -64,6 +65,3 @@ function call(service: string, payload: string): Result<string> {
   return err<string>("servicio desconocido: " + service);
 }
 
-const describe: string = "tool:read_file: lee un fichero de texto; el argumento es su ruta relativa\n" + "tool:list_dir: lista una carpeta; el argumento es su ruta relativa (vacío = la raíz)";
-onConfigure(configure);
-definePlugin("tool-files", "tool:read_file,tool:list_dir", describe, call);
