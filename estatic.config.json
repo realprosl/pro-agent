@@ -1,0 +1,9 @@
+{
+  "entry": "agent.ts",
+  "output": { "cpp": "build/agent.cpp", "binary": "build/agent" },
+  "compiler": {
+    "enabled": true,
+    "command": "g++",
+    "flags": ["-std=c++20", "-O2", "-pthread", "-fno-exceptions", "-I."]
+  }
+}
