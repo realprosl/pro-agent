@@ -1,0 +1,141 @@
+"""Prueba de extremo a extremo: teclea en pro-agent dentro de un pseudoterminal."""
+import fcntl, json, os, pty, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time
+
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+work = tempfile.mkdtemp(); home = tempfile.mkdtemp()
+W, H = 90, 30
+failures = 0
+
+class Screen:
+    def __init__(self):
+        self.rows = [[" "] * W for _ in range(H)]; self.r = self.c = 0; self.pending = b""
+    def feed(self, data):
+        self.pending += data
+        try: s = self.pending.decode(); self.pending = b""
+        except UnicodeDecodeError: return
+        for m in re.finditer(r"\x1b\[([?0-9;]*)([A-Za-z])|(\r)|(\n)|([^\x1b\r\n])", s):
+            if m.group(2) == "H":
+                p = m.group(1).split(";")
+                self.r = int(p[0] or 1) - 1; self.c = int(p[1]) - 1 if len(p) > 1 else 0
+            elif m.group(2) == "J": self.rows = [[" "] * W for _ in range(H)]
+            elif m.group(3): self.c = 0
+            elif m.group(4): self.r += 1
+            elif m.group(5) and self.r < H and self.c < W:
+                self.rows[self.r][self.c] = m.group(5); self.c += 1
+    def text(self): return "\n".join("".join(r).rstrip() for r in self.rows)
+
+def check(name, ok, screen=None):
+    global failures
+    print(("ok   " if ok else "FALLO ") + name)
+    if not ok:
+        failures += 1
+        if screen: print(screen.text())
+
+server_port = os.path.join(home, "port"); log = os.path.join(home, "requests.log")
+server = subprocess.Popen([sys.executable, "-I", os.path.join(here, "tests/fake_stream_server.py"), server_port, log])
+for _ in range(50):
+    if os.path.exists(server_port) and os.path.getsize(server_port): break
+    time.sleep(0.1)
+conf = os.path.join(home, "test.conf")
+with open(conf, "w") as f:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash"]:
+        f.write("plugin %s/build/lib%s.so\n" % (here, p))
+    f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
+
+def start(*args, key="test-key", env=None):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(work)
+        for name in ["OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"]: os.environ.pop(name, None)
+        os.environ.update(HOME=home, DEEPSEEK_API_KEY=key, TERM="xterm")
+        os.environ.update(env or {})
+        os.execv(os.path.join(here, "build/pro-agent"), ["pro-agent", "--config", conf, *args])
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0))
+    return pid, fd, Screen()
+
+def wait(fd, screen, needle, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            try: screen.feed(os.read(fd, 65536))
+            except OSError: break
+        if needle in screen.text(): return True
+    return needle in screen.text()
+
+def send(fd, s): os.write(fd, s.encode()); time.sleep(0.15)
+
+pid, fd, s = start()
+check("arranca", wait(fd, s, "herramientas: read, write, edit, bash"), s)
+send(fd, "hola ñandú\r")
+check("respuesta en streaming y UTF-8", wait(fd, s, "eco: hola ñandú"), s)
+check("cuenta tokens", wait(fd, s, "↑11 ↓5"), s)
+send(fd, "crea\r")
+check("pide permiso para write", wait(fd, s, "¿Permitir write?"), s)
+check("no escribe antes del sí", not os.path.exists(os.path.join(work, "sub/hola.py")))
+send(fd, "y")
+check("pide permiso para edit", wait(fd, s, "¿Permitir edit?"), s)
+send(fd, "a")
+check("pide permiso para bash", wait(fd, s, "¿Permitir bash?"), s)
+send(fd, "y")
+check("respuesta final tras las herramientas", wait(fd, s, "Listo: creado y editado."), s)
+check("salida y código de bash", "salida-de-bash" in s.text() and "código de salida 3" in s.text(), s)
+content = open(os.path.join(work, "sub/hola.py")).read()
+check("write + edit", content == "def f():\n    return 42\n")
+check("conserva la indentación", "    return 42" in s.text(), s)
+send(fd, "fuera\r")
+check("read no sale de la raíz", wait(fd, s, "ruta fuera de"), s)
+wait(fd, s, "no se pudo")
+send(fd, "lento\r")
+wait(fd, s, "¿Permitir bash?"); send(fd, "y")
+check("muestra que está ejecutando", wait(fd, s, "ejecutando bash"), s)
+send(fd, "en cola\r")
+check("encola mientras trabaja", wait(fd, s, "1 en cola"), s)
+time.sleep(0.3)
+send(fd, "\x1b")
+check("esc cancela", wait(fd, s, "cancelado"), s)
+check("devuelve la cola al editor", wait(fd, s, "en cola"), s)
+time.sleep(0.5)
+left = subprocess.run(["pgrep", "-fx", "sleep 30"], capture_output=True, text=True).stdout.split()
+check("no quedan procesos huérfanos", not left)
+send(fd, "\x15")
+send(fd, "después\r")
+check("sigue funcionando tras cancelar", wait(fd, s, "eco: después"), s)
+time.sleep(1.0)
+wait(fd, s, "eco: después")
+send(fd, "/compact\r")
+check("compacta", wait(fd, s, "conversación compactada"), s)
+send(fd, "\x03")
+os.waitpid(pid, 0)
+
+pid, fd, s = start("--continue")
+check("recupera la sesión", wait(fd, s, "sesión recuperada") and "RESUMEN" in s.text(), s)
+send(fd, "otra\r")
+check("continúa la sesión", wait(fd, s, "eco: otra"), s)
+send(fd, "/quit\r")
+os.waitpid(pid, 0)
+
+pid, fd, s = start(key="mala")
+wait(fd, s, "herramientas:")
+send(fd, "hola\r")
+check("error de la API visible", wait(fd, s, "bad key"), s)
+send(fd, "\x03"); os.waitpid(pid, 0)
+
+url = "http://127.0.0.1:%s/" % open(server_port).read()
+pid, fd, s = start(key="clave-de-otro", env={"OPENAI_BASE_URL": url, "OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "modelo-env"})
+check("URL, clave y modelo por variables de entorno", wait(fd, s, "modelo-env"), s)
+send(fd, "por entorno\r")
+check("responde con la configuración del entorno", wait(fd, s, "eco: por entorno"), s)
+send(fd, "\x03"); os.waitpid(pid, 0)
+check("envía el modelo del entorno", '"model": "modelo-env"' in open(log).read())
+
+# DEEPSEEK_API_KEY es válida para el servidor falso: si se colara, respondería.
+pid, fd, s = start(env={"OPENAI_BASE_URL": url, "OPENAI_MODEL": "local"})
+wait(fd, s, "herramientas:")
+send(fd, "hola\r")
+check("no manda la clave de DeepSeek a otra URL", wait(fd, s, "bad key"), s)
+send(fd, "\x03"); os.waitpid(pid, 0)
+
+server.kill(); shutil.rmtree(work); shutil.rmtree(home)
+print("todo bien" if not failures else "%d fallo(s)" % failures)
+sys.exit(1 if failures else 0)

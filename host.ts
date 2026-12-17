@@ -51,3 +51,9 @@ export function callPlugin(handle: number, service: string, payload: string): Re
   if (done.isOk() == false) return err<string>(pluginName(handle) + ": " + done.error());
   return done;
 }
+// Definición JSON de la herramienta que ofrece el plugin, o "" si no tiene.
+export function pluginSchema(handle: number): string {
+  if (libraryExports(handle).includes("plugin_schema(") == false) return "";
+  const done = callLibrary(handle, "plugin_schema", []);
+  return done.isOk() ? done.value() : "";
+}

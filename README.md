@@ -1,84 +1,76 @@
-# pro-agent: agente con plugins dinámicos, todo en Estatic
+# pro-agent: agente de programación en la terminal, con plugins, en Estatic
 
-Un agente básico donde todo lo sustituible es un **plugin**. «Plugin» es una convención
-**de este agente**, no de Estatic: un plugin es una librería dinámica escrita **solo en Estatic**
-(`etsc build --shared`, funciones marcadas con `@dlexport`) que el agente carga con la
-biblioteca estándar `estatic:dynlib`. El núcleo (`agent.ts`, `host.ts`) carga plugins, registra
-los servicios que ofrecen y ejecuta el bucle *modelo → herramienta → modelo*.
+Un agente al estilo [Pi](https://pi.dev) donde el modelo y las herramientas son **plugins**: librerías
+dinámicas escritas solo en Estatic (`etsc build --shared`, funciones marcadas con `@dlexport`) que se
+cargan con la biblioteca estándar `estatic:dynlib`. La interfaz usa
+[easy-tui](https://github.com/realprosl/easy-tui). El núcleo (`tui/`, `host.ts`) carga los plugins,
+lleva el bucle *modelo → herramienta → modelo*, las sesiones y los procesos (`curl` y `bash`).
 
-| Servicio | Plugin | Qué hace |
-|---|---|---|
-| `llm` | `plugins/llm_mock.ts`, `plugins/llm_deepseek.ts` | recibe la transcripción y responde texto o pide una herramienta |
-| `tool:<nombre>` | `plugins/tool_time.ts`, `plugins/tool_files.ts` | ejecuta una herramienta |
-| `session:append` | `plugins/session_log.ts` | guarda cada mensaje (opcional) |
+## Uso
 
-Cambiar de modelo, quitar una herramienta o añadir otra es editar el `.conf`: no hay que
-recompilar el agente.
+```bash
+etsc install                      # descarga easy-tui
+./build.sh                        # plugins
+etsc build --release              # build/pro-agent
+export DEEPSEEK_API_KEY=...
+cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera la última sesión
+```
+
+| Teclas | |
+|---|---|
+| `enter` | envía (si está trabajando, se pone en cola) |
+| `alt+enter` o `\` al final | otra línea |
+| `esc` | cancela la respuesta o la orden en marcha |
+| `y` / `a` / `n` | permitir una vez / siempre en la sesión / no |
+| `pgup` `pgdn` | desplazar |
+| `↑` `↓` | historial |
+| `ctrl+o` | salida completa de las herramientas |
+| `ctrl+c` | salir |
+
+Órdenes: `/help`, `/new`, `/compact`, `/model [nombre]`, `/tools`, `/clear`, `/quit`.
+
+- **Cualquier API compatible con OpenAI**, solo con variables de entorno:
+
+  ```bash
+  export OPENAI_BASE_URL=https://api.openai.com/v1   # la URL hasta antes de /chat/completions
+  export OPENAI_API_KEY=...                          # opcional en servidores locales
+  export OPENAI_MODEL=...                            # nombre del modelo en ese proveedor
+  ```
+
+  Sin `OPENAI_BASE_URL` se usa lo de `tui.conf` (DeepSeek).
+- Se configura en `tui.conf` (modelo, URL, variable de la clave, qué herramientas piden permiso).
+  Vale cualquier API compatible con `/chat/completions` con `tools`. `--yes` no pregunta nada.
+- Lee `AGENTS.md` de la carpeta de trabajo.
+- Las sesiones se guardan en `~/.pro-agent/sessions/`. **Contienen lo que el agente leyó y ejecutó.**
+- `read`, `write` y `edit` no salen de la carpeta de trabajo. `bash` **no está aislado**: tiene tus
+  permisos, por eso pregunta antes.
+- Probado en Linux contra un servidor falso, no contra la API real.
+
+Módulos: `main.ts` (arranque), `app.ts` (teclado y pantalla), `views.ts` y `wrap.ts` (pintado),
+`agent.ts` (bucle), `state.ts` (historial y sesiones), `registry.ts` (plugins), `proc.ts` (procesos).
 
 ## Requisitos
 
-Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib` (véase `docs/dynamic-libraries.md` en
-estatic_ts; mientras no esté en la versión instalada, apunta `ESTC_ROOT` a un clon que lo tenga),
-`g++` y `curl` (solo para el plugin de DeepSeek).
-
-## Probarlo
-
-```bash
-./build.sh                                       # plugins/*.ts -> build/lib*.so
-etsc build agent.ts --binary build/agent
-build/agent mock.conf "¿qué hora es?"            # modelo simulado, sin red
-build/agent mock.conf "lee mock.conf"
-
-export DEEPSEEK_API_KEY=...                      # con DeepSeek
-build/agent deepseek.conf "¿qué ficheros hay en la carpeta plugins?"
-
-./test.sh                                        # pruebas (incluye un servidor falso de la API)
-```
-
-## Configuración
-
-Una orden por línea (`#` comenta):
-
-```
-plugin build/libllm_mock.so    # ruta relativa a la carpeta del .conf
-option max_steps 6             # opción: la reciben el núcleo y TODOS los plugins
-```
-
-Opciones del núcleo: `max_steps` (8 por defecto) y `system` (mensaje de sistema). Opciones de
-los plugins incluidos: `llm_model` (obligatoria con DeepSeek; cambia el valor de `deepseek.conf`
-por el modelo que uses), `llm_base_url`, `tool_root` (carpeta fuera de la cual no se lee),
-`session_file`.
+Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib`, `g++` y `curl`. Pruebas: `./test.sh`
+(además necesita `python3`).
 
 ## Escribir un plugin
 
-Un fichero `.ts` que exporta con `@dlexport` estas funciones (la convención del agente, ver
-`host.ts`): `plugin_info()` devuelve `nombre\nservicios separados por comas\ndescripciones`;
-`plugin_configure(opciones)` (opcional) recibe las opciones; `plugin_call(servicio, carga)` atiende un
-servicio. Ejemplo mínimo:
+Un fichero `.ts` en `plugins/` que exporta con `@dlexport`:
 
-```ts
-@dlexport("plugin_info") function info(): string { return "tool-time\ntool:time\ntool:time: devuelve la hora"; }
-@dlexport("plugin_call") function call(service: string, payload: string): Result<string> { return ok("..."); }
-```
+- `plugin_info()` → `nombre\nservicios separados por comas\ndescripciones`.
+- `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`.
+- `plugin_schema()` (herramientas): su definición JSON (`name`, `description`, `parameters`).
+- `plugin_call(servicio, carga)`: atiende un servicio. Los errores van en el `Result`.
 
-Se compila con `etsc build x.ts --shared --binary build/libx.so` (`./build.sh` lo hace para todos).
-No hay C++ en el proyecto.
+`./build.sh` compila todos; cada línea `plugin` del `.conf` carga uno.
 
-Protocolo (todo texto):
-
-- `llm` recibe registros `<rol> <bytes>\n<contenido>\n` (roles `system`, `user`, `assistant`,
-  `tool`) y responde `text\n<contenido>` o `tool\n<herramienta>\n<argumento>`.
-- `tool:<nombre>` recibe el argumento y devuelve el resultado.
-- Los errores van en el `Result`, nunca como excepciones.
+- `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
+  `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
+- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`).
 
 ## Límites y seguridad
 
 - Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
-  confianza. No hay aislamiento.
-- `tool_files` rechaza rutas que salgan de `tool_root` (`..`, enlaces simbólicos, rutas absolutas),
-  lee como mucho 64 KiB y no admite ficheros de más de 1 MiB. No hay herramienta para ejecutar órdenes.
-- El plugin de DeepSeek pasa la clave y el cuerpo a `curl` por stdin, no por la línea de órdenes.
-  Las herramientas se piden con una línea `CALL <herramienta> <argumento>` (protocolo de texto, no las
-  herramientas nativas de la API). Probado contra un servidor falso, no contra la API real.
-- Los plugins se cargan una vez al arrancar; no hay recarga en caliente.
-- `tool_files` usa el binario `realpath`. Solo Linux y macOS (probado en Linux).
+  confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
+- Los plugins se cargan una vez al arrancar. Solo Linux y macOS (probado en Linux).
