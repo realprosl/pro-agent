@@ -2,7 +2,6 @@
 import { theme, Column, Row, Text } from "easy-tui/react";
 import { Llamada } from "./llamada";
 import { Margen } from "./icono";
-import { Ancho } from "./ancho";
 
 export interface PermisoProps { tool: string; args: string; icon: string; width: number; rows: number; }
 
@@ -13,7 +12,7 @@ export function Permiso(props: PermisoProps): string[] {
   const none: string[] = [];
   return Row({ gap: 0 },
     Margen(props.icon),
-    Ancho(inner,
+    Column({ width: inner },
       Text("¿Permitir " + props.tool + "?", { color: t.warning, bold: true }),
       Row({ gap: 0 }, Text("  "), call.slice(0, props.rows)),
       call.length > props.rows
