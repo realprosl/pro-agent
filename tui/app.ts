@@ -4,6 +4,7 @@ import { TextInput } from "easy-tui/lib/widgets/input";
 import { text } from "easy-tui/lib/widgets/text";
 import { fitWidth } from "easy-tui/lib/ansi";
 import { conversation, confirmation } from "./views";
+import { Icono, iconState } from "./icono";
 import { runCommand } from "./commands";
 import { submit, abort, answerConfirmation, currentPhase, pendingTool, pendingArguments, inputTokens, outputTokens, queuedCount } from "./agent";
 import { callService } from "./registry";
@@ -84,12 +85,16 @@ export function App(): string[] {
   page = Math.max(1, height - 8);
 
   const bottom: string[] = [];
+  const icon: string = Icono(iconState(phase, pendingTool(), editor.value));
   if (phase == "confirm") {
     const rows: number = expanded ? Math.max(3, height - 8) : 6;
-    for (const line of confirmation(pendingTool(), pendingArguments(), width, rows)) bottom.push(line);
+    const lines: string[] = confirmation(pendingTool(), pendingArguments(), width - 3, rows);
+    for (let i = 0; i < lines.length; i++) bottom.push((i == 0 ? " " + icon + " " : "   ") + lines[i]);
   } else {
     for (const line of pendingLines) bottom.push(fitWidth(text("  " + line, { color: t.subtle }), width));
-    for (const line of editor.viewBox(width, true, "")) bottom.push(line);
+    // El icono va a la izquierda del recuadro, a la altura del texto.
+    const box: string[] = editor.viewBox(width - 3, true, "");
+    for (let i = 0; i < box.length; i++) bottom.push((i == 1 ? " " + icon + " " : "   ") + box[i]);
   }
 
   let status: string = "";

@@ -4,6 +4,7 @@ import { text } from "easy-tui/lib/widgets/text";
 import { fitWidth } from "easy-tui/lib/ansi";
 import { entryCount, entryKind, entryText, screenVersion } from "./state";
 import { wrapLines } from "./wrap";
+import { formatCall } from "./formato";
 
 // Líneas ya ajustadas de cada entrada, para no rehacerlas en cada frame.
 let cached: string[][] = [];
@@ -18,9 +19,12 @@ function paintEntry(kind: string, value: string, width: number, expanded: boolea
     for (let i = 0; i < lines.length; i++) out.push(text((i == 0 ? "› " : "  ") + lines[i], { color: t.primary, bold: true }));
     out.push("");
   } else if (kind == "tool") {
-    let lines: string[] = wrapLines(value, width - 2);
-    if (expanded == false && lines.length > 3) lines = lines.slice(0, 3);
-    for (let i = 0; i < lines.length; i++) out.push(text((i == 0 ? "● " : "  ") + lines[i], { color: t.accent }));
+    // La entrada es "nombre argumentos".
+    const space: number = value.indexOf(" ");
+    const lines: string[] = formatCall(value.substring(0, space), value.substring(space + 1), width - 2);
+    const shown: number = expanded ? lines.length : Math.min(lines.length, 12);
+    for (let i = 0; i < shown; i++) out.push((i == 0 ? text("● ", { color: t.accent }) : "  ") + lines[i]);
+    if (shown < lines.length) out.push(text("  … " + numberToString(lines.length - shown) + " líneas más (ctrl+o)", { color: t.subtle, italic: true }));
   } else if (kind == "result") {
     const lines: string[] = wrapLines(value.trimEnd(), width - 4);
     const shown: number = expanded ? lines.length : Math.min(lines.length, 6);
@@ -65,9 +69,9 @@ export function conversation(width: number, height: number, scroll: number, expa
 export function confirmation(tool: string, args: string, width: number, rows: number): string[] {
   const t = theme();
   const out: string[] = [fitWidth(text("¿Permitir " + tool + "?", { color: t.warning, bold: true }), width)];
-  const lines: string[] = wrapLines(args.replaceAll("\\n", "\n"), width - 2);
+  const lines: string[] = formatCall(tool, args, width - 2);
   for (let i = 0; i < Math.min(lines.length, rows); i++) out.push(fitWidth("  " + lines[i], width));
   if (lines.length > rows) out.push(fitWidth(text("  … " + numberToString(lines.length - rows) + " líneas más (ctrl+o para verlas)", { color: t.warning }), width));
-  out.push(fitWidth(text("[y] sí   [a] siempre en esta sesión   [n] no   [esc] cancelar", { color: t.subtle }), width));
+  out.push(fitWidth(text("[y] sí  [a] siempre  [n] no  [esc] cancelar", { color: t.subtle }), width));
   return out;
 }
