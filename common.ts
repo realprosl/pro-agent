@@ -33,3 +33,8 @@ export function parseTranscript(text: string): Result<Transcript> {
   }
   return ok(result);
 }
+
+// Un registro de la transcripción (lo que lee parseTranscript).
+export function record(role: string, content: string): string {
+  return role + " " + numberToString(content.length) + "\n" + content + "\n";
+}
