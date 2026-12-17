@@ -1,10 +1,11 @@
 // El componente raíz: reparte la pantalla y atiende el teclado.
-import { useFocus, useTerminalSize, useAnimation, useUnmount, requestRender, theme, Key } from "easy-tui/react";
+import { useFocus, useTerminalSize, useUnmount, requestRender, Key } from "easy-tui/react";
 import { TextInput } from "easy-tui/lib/widgets/input";
-import { text } from "easy-tui/lib/widgets/text";
-import { fitWidth } from "easy-tui/lib/ansi";
-import { conversation, confirmation } from "./views";
-import { Icono, iconState } from "./icono";
+import { Conversacion } from "./componentes/conversacion";
+import { Permiso } from "./componentes/permiso";
+import { Entrada } from "./componentes/entrada";
+import { Estado, Pie } from "./componentes/estado";
+import { iconState } from "./componentes/icono";
 import { runCommand } from "./commands";
 import { submit, abort, answerConfirmation, currentPhase, pendingTool, pendingArguments, inputTokens, outputTokens, queuedCount } from "./agent";
 import { callService } from "./registry";
@@ -79,39 +80,21 @@ export function App(): string[] {
   const [width, height] = useTerminalSize();
   useFocus(handleKey);
   useUnmount(() => { cancelProcess(); });
-  const t = theme();
   const phase: string = currentPhase();
   const model = callService("llm:model", "");
   page = Math.max(1, height - 8);
+  const icon: string = iconState(phase, pendingTool(), editor.value);
+  const rows: number = expanded ? Math.max(3, height - 8) : 6;
 
-  const bottom: string[] = [];
-  const icon: string = Icono(iconState(phase, pendingTool(), editor.value));
-  if (phase == "confirm") {
-    const rows: number = expanded ? Math.max(3, height - 8) : 6;
-    const lines: string[] = confirmation(pendingTool(), pendingArguments(), width - 3, rows);
-    for (let i = 0; i < lines.length; i++) bottom.push((i == 0 ? " " + icon + " " : "   ") + lines[i]);
-  } else {
-    for (const line of pendingLines) bottom.push(fitWidth(text("  " + line, { color: t.subtle }), width));
-    // El icono va a la izquierda del recuadro, a la altura del texto.
-    const box: string[] = editor.viewBox(width - 3, true, "");
-    for (let i = 0; i < box.length; i++) bottom.push((i == 1 ? " " + icon + " " : "   ") + box[i]);
-  }
+  // Abajo va la pregunta de permiso o el recuadro para escribir.
+  const bottom: string[] = phase == "confirm"
+    ? Permiso({ tool: pendingTool(), args: pendingArguments(), icon: icon, width: width, rows: rows })
+    : Entrada({ pending: pendingLines, box: editor.viewBox(width - 3, true, ""), icon: icon, width: width });
 
-  let status: string = "";
-  if (phase == "model" || phase == "tool") {
-    const frames: string[] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-    const frame: number = Math.floor(useAnimation() / 80) % frames.length;
-    status = frames[frame] + (phase == "model" ? " pensando" : " ejecutando " + pendingTool()) + " · esc cancela";
-    if (queuedCount() > 0) status = status + " · " + numberToString(queuedCount()) + " en cola";
-  }
-  if (scroll > 0) status = status + "  ↑ desplazado (pgdn baja)";
-
-  const footer: string = project + " · " + (model.isOk() ? model.value() : "?") + " · ↑" + numberToString(inputTokens()) + " ↓" + numberToString(outputTokens()) + " tokens";
-
-  const room: number = Math.max(1, height - bottom.length - 2);
-  const out: string[] = conversation(width, room, scroll, expanded);
-  out.push(fitWidth(text(status, { color: t.primary }), width));
-  for (const line of bottom) out.push(line);
-  out.push(fitWidth(text(footer, { color: t.subtle }), width));
-  return out;
+  return [
+    Conversacion({ width: width, height: Math.max(1, height - bottom.length - 2), scroll: scroll, expanded: expanded }),
+    Estado({ phase: phase, tool: pendingTool(), queued: queuedCount(), scrolled: scroll > 0, width: width }),
+    bottom,
+    Pie({ project: project, model: model.isOk() ? model.value() : "?", input: inputTokens(), output: outputTokens(), width: width })
+  ].flat();
 }
