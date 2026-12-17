@@ -3,7 +3,7 @@
 import { theme, Row, Text } from "easy-tui/react";
 
 // Estado a partir de la fase del agente, la herramienta pendiente y lo escrito.
-export function iconState(phase: string, tool: string, draft: string): string {
+export function iconState(phase: constRef<string>, tool: constRef<string>, draft: constRef<string>): string {
   if (draft.startsWith("/")) return "comando";
   if (phase == "confirm" || phase == "tool") return tool == "bash" ? "terminal" : "fichero";
   if (phase == "model") return "pensando";
@@ -11,7 +11,7 @@ export function iconState(phase: string, tool: string, draft: string): string {
 }
 
 // "audio" está previsto, pero el agente aún no tiene entrada de voz.
-export function Icono(state: string): string[] {
+export function Icono(state: constRef<string>): string[] {
   const t = theme();
   if (state == "comando") return Text("/", { color: t.accent, bold: true });
   if (state == "terminal") return Text("$", { color: t.warning, bold: true });
@@ -22,6 +22,6 @@ export function Icono(state: string): string[] {
 }
 
 // El icono con su margen; va a la izquierda de la entrada y del permiso.
-export function Margen(state: string): string[] {
+export function Margen(state: constRef<string>): string[] {
   return Row({ gap: 0 }, Text(" "), Icono(state), Text(" "));
 }

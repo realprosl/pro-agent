@@ -4,7 +4,6 @@ import { Column } from "easy-tui/react";
 import { blank } from "easy-tui/lib/layout";
 import { entryCount, entryKind, entryText, screenVersion } from "../state";
 import { Mensaje } from "./mensaje";
-import { Ancho } from "./ancho";
 
 export interface ConversacionProps { width: number; height: number; scroll: number; expanded: boolean; }
 
@@ -16,7 +15,8 @@ function lines(i: number, width: number, expanded: boolean): string[] {
   const key: string = numberToString(screenVersion()) + ":" + numberToString(width) + ":" + numberToString(value.length) + ":" + (expanded ? "1" : "0");
   while (cached.length <= i) { const none: string[] = []; cached.push(none); keys.push(""); }
   if (keys[i] != key) {
-    cached[i] = Mensaje({ kind: entryKind(i), value: value, width: width, expanded: expanded });
+    // Se ajusta al ancho aquí, una sola vez, y no en cada frame.
+    cached[i] = Column({ width: width }, Mensaje({ kind: entryKind(i), value: value, width: width, expanded: expanded }));
     keys[i] = key;
   }
   return cached[i];
@@ -34,10 +34,10 @@ export function Conversacion(props: ConversacionProps): string[] {
     first = first - 1;
     total = total + lines(first, props.width, props.expanded).length;
   }
-  const all: string[] = Column({}, ...cached.slice(first, count));
+  const all: string[] = cached.slice(first, count).flat();
   const end: number = Math.max(Math.min(props.height, all.length), Math.min(all.length, props.height + props.scroll));
   const shown: string[] = all.slice(all.length - end, all.length - end + Math.min(props.height, end));
   return Column({},
-    Ancho(props.width, shown),
+    shown,
     blank(props.width, props.height - shown.length));
 }

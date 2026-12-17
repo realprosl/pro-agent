@@ -10,7 +10,7 @@ import { wrapLines } from "../wrap";
 // espacios en las siguientes.
 interface BloqueProps { value: string; first: string; kind: string; width: number; }
 
-function Linea(line: string, kind: string): string[] {
+function Linea(line: constRef<string>, kind: constRef<string>): string[] {
   const t = theme();
   if (kind == "del") return Text(line, { color: t.danger });
   if (kind == "add") return Text(line, { color: t.success });
@@ -32,15 +32,15 @@ function Cambios(value: string, sign: string, kind: string, width: number): stri
     ...chomp(value).split("\n").map((line: string) => Bloque({ value: line, first: sign + " ", kind: kind, width: width })));
 }
 
-function field(root: constRef<JsonValue>, name: string): string {
+function field(root: constRef<JsonValue>, name: constRef<string>): string {
   const value: JsonValue = jsonObjectGet(root, name);
   return jsonIsString(value) ? jsonAsString(value) : "";
 }
 
 // Un salto de línea final no es una línea más.
-function chomp(value: string): string { return value.endsWith("\n") ? value.substring(0, value.length - 1) : value; }
+function chomp(value: constRef<string>): string { return value.endsWith("\n") ? value.substring(0, value.length - 1) : value; }
 
-export function Llamada(name: string, args: string, width: number): string[] {
+export function Llamada(name: constRef<string>, args: constRef<string>, width: number): string[] {
   const parsed = JSON.parse<JsonValue>(args);
   if (parsed.isOk() == false) return Titulo(name + " " + args, width);
   const root: JsonValue = parsed.value();
