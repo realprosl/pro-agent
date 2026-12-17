@@ -46,7 +46,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
   permisos, por eso pregunta antes.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
-Módulos: `main.ts` (arranque), `app.ts` (teclado y pantalla), `componentes/` (un componente por parte de la pantalla), `wrap.ts` (ajuste de línea),
+Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (historial y sesiones), `registry.ts` (plugins), `proc.ts` (procesos).
 
 ## Requisitos

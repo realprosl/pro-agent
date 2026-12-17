@@ -1,11 +1,17 @@
 // La pregunta antes de escribir o ejecutar.
-import { theme, Column, Row, Text } from "easy-tui/react";
+import { theme, useKey, Column, Row, Text } from "easy-tui/react";
 import { Llamada } from "./llamada";
 import { Margen } from "./icono";
+import { answerConfirmation } from "../agent";
 
 export interface PermisoProps { tool: string; args: string; icon: string; width: number; rows: number; }
 
 export function Permiso(props: PermisoProps): string[] {
+  // Los atajos solo existen mientras se ve la pregunta.
+  useKey("y", () => { answerConfirmation("y"); });
+  useKey("s", () => { answerConfirmation("y"); });
+  useKey("a", () => { answerConfirmation("a"); });
+  useKey("n", () => { answerConfirmation("n"); });
   const t = theme();
   const inner: number = props.width - 3;
   const call: string[] = Llamada(props.tool, props.args, inner - 2);
