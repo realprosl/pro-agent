@@ -1,5 +1,5 @@
 // El componente raíz: reparte la pantalla y atiende el teclado.
-import { useFocus, useTerminalSize, useUnmount, requestRender, Key } from "easy-tui/react";
+import { useFocus, useTerminalSize, useUnmount, requestRender, Column, Key } from "easy-tui/react";
 import { TextInput } from "easy-tui/lib/widgets/input";
 import { Conversacion } from "./componentes/conversacion";
 import { Permiso } from "./componentes/permiso";
@@ -91,10 +91,9 @@ export function App(): string[] {
     ? Permiso({ tool: pendingTool(), args: pendingArguments(), icon: icon, width: width, rows: rows })
     : Entrada({ pending: pendingLines, box: editor.viewBox(width - 3, true, ""), icon: icon, width: width });
 
-  return [
+  return Column({},
     Conversacion({ width: width, height: Math.max(1, height - bottom.length - 2), scroll: scroll, expanded: expanded }),
     Estado({ phase: phase, tool: pendingTool(), queued: queuedCount(), scrolled: scroll > 0, width: width }),
     bottom,
-    Pie({ project: project, model: model.isOk() ? model.value() : "?", input: inputTokens(), output: outputTokens(), width: width })
-  ].flat();
+    Pie({ project: project, model: model.isOk() ? model.value() : "?", input: inputTokens(), output: outputTokens(), width: width }));
 }
