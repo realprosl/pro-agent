@@ -20,7 +20,7 @@ function Linea(line: string, kind: string): string[] {
 
 function Bloque(props: BloqueProps): string[] {
   return Column({},
-    ...wrapLines(props.value, props.width - props.first.length).map((line: string, i: number) =>
+    ...wrapLines(props.value, props.width - Math.max(2, props.first.length)).map((line: string, i: number) =>
       Linea((i == 0 ? props.first : "  ") + line, props.kind)));
 }
 
