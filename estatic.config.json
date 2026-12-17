@@ -1,7 +1,7 @@
 {
   "entry": "tui/main.ts",
   "aliases": {
-    "easy-tui": "./.build/deps/easy-tui@v0.3.0"
+    "easy-tui": "./.build/deps/easy-tui@v0.4.0"
   },
   "output": { "cpp": "build/tui.cpp", "binary": "build/pro-agent" },
   "compiler": {
@@ -10,6 +10,6 @@
     "linkFlags": ["-Wl,--gc-sections", "-Wl,--as-needed", "-s"]
   },
   "dependencies": {
-    "easy-tui": { "url": "https://github.com/realprosl/easy-tui", "version": "v0.3.0", "commit": "b22c70815d04352ad695adfbb0fbe167f98c8939", "global": false }
+    "easy-tui": { "url": "https://github.com/realprosl/easy-tui", "version": "v0.4.0", "commit": "ef535df96816bbeece56ad80f55bc839459d1f7c", "global": false }
   }
 }
