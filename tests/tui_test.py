@@ -13,6 +13,9 @@ class Screen:
         self.pending += data
         try: s = self.pending.decode(); self.pending = b""
         except UnicodeDecodeError: return
+        # Una secuencia de control partida entre dos lecturas espera a la siguiente.
+        cut = re.search(r"\x1b(\[[?0-9;]*)?$", s)
+        if cut: self.pending = s[cut.start():].encode(); s = s[:cut.start()]
         for m in re.finditer(r"\x1b\[([?0-9;]*)([A-Za-z])|(\r)|(\n)|([^\x1b\r\n])", s):
             if m.group(2) == "H":
                 p = m.group(1).split(";")

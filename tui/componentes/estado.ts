@@ -1,6 +1,6 @@
 // La línea de estado (qué está haciendo) y el pie.
 import { theme, Text, useAnimation } from "easy-tui/react";
-import { fitWidth } from "easy-tui/lib/ansi";
+import { Ancho } from "./ancho";
 
 export interface EstadoProps { phase: string; tool: string; queued: number; scrolled: boolean; width: number; }
 
@@ -15,12 +15,12 @@ function Actividad(props: EstadoProps): string {
 
 export function Estado(props: EstadoProps): string[] {
   const value: string = Actividad(props) + (props.scrolled ? "  ↑ desplazado (pgdn baja)" : "");
-  return Text(value, { color: theme().primary }).map((line: string) => fitWidth(line, props.width));
+  return Ancho(props.width, Text(value, { color: theme().primary }));
 }
 
 export interface PieProps { project: string; model: string; input: number; output: number; width: number; }
 
 export function Pie(props: PieProps): string[] {
   const value: string = props.project + " · " + props.model + " · ↑" + numberToString(props.input) + " ↓" + numberToString(props.output) + " tokens";
-  return Text(value, { color: theme().subtle }).map((line: string) => fitWidth(line, props.width));
+  return Ancho(props.width, Text(value, { color: theme().subtle }));
 }

@@ -1,8 +1,10 @@
 // La conversación: solo monta los mensajes que se ven y guarda sus líneas para
 // no rehacerlas en cada frame.
-import { fitWidth } from "easy-tui/lib/ansi";
+import { Column } from "easy-tui/react";
+import { blank } from "easy-tui/lib/layout";
 import { entryCount, entryKind, entryText, screenVersion } from "../state";
 import { Mensaje } from "./mensaje";
+import { Ancho } from "./ancho";
 
 export interface ConversacionProps { width: number; height: number; scroll: number; expanded: boolean; }
 
@@ -26,17 +28,16 @@ export function Conversacion(props: ConversacionProps): string[] {
   if (cached.length > count) { cached = []; keys = []; }
 
   // De abajo arriba, hasta llenar lo que se ve.
-  const blocks: string[][] = [];
+  let first: number = count;
   let total: number = 0;
-  for (let i = count - 1; i >= 0 && total < props.height + props.scroll; i--) {
-    const block: string[] = lines(i, props.width, props.expanded);
-    blocks.unshift(block);
-    total = total + block.length;
+  while (first > 0 && total < props.height + props.scroll) {
+    first = first - 1;
+    total = total + lines(first, props.width, props.expanded).length;
   }
-  const all: string[] = blocks.flat();
+  const all: string[] = Column({}, ...cached.slice(first, count));
   const end: number = Math.max(Math.min(props.height, all.length), Math.min(all.length, props.height + props.scroll));
   const shown: string[] = all.slice(all.length - end, all.length - end + Math.min(props.height, end));
-  const out: string[] = shown.map((line: string) => fitWidth(line, props.width));
-  while (out.length < props.height) out.push(" ".repeat(props.width));
-  return out;
+  return Column({},
+    Ancho(props.width, shown),
+    blank(props.width, props.height - shown.length));
 }
