@@ -13,15 +13,17 @@
 //                   status ("<estado> <segundos>"), finish (por qué terminó) y
 //                   retry (fallo pasajero del proveedor) y notice (aviso para el usuario)
 //   llm:model    "" -> modelo actual; "<nombre>" lo cambia
+//   llm:context  "" -> tokens que admite el modelo
 //   llm:secrets  "" -> variables de entorno con claves, separadas por comas (bash no las ve)
 //
 // Opciones: llm_model (obligatoria), llm_base_url, llm_key_env (variable con la
 // clave, DEEPSEEK_API_KEY por defecto; "none" para servidores sin clave),
+// llm_context (tokens que admite, 128000 si no se dice),
 // llm_thinking ("off" pide a DeepSeek que no razone; por defecto no se envía).
 //
 // Variables de entorno: con OPENAI_BASE_URL definida mandan sobre las opciones:
 // URL = OPENAI_BASE_URL, clave = OPENAI_API_KEY (puede faltar en servidores
-// locales) y modelo = OPENAI_MODEL (obligatoria). La clave de otro proveedor
+// locales), modelo = OPENAI_MODEL (obligatoria) y contexto = OPENAI_CONTEXT (128000). La clave de otro proveedor
 // configurado en el .conf no se envía nunca a esa URL.
 //
 // DeepSeek razona por defecto y, con herramientas, rechaza (400) la petición si
@@ -38,6 +40,7 @@ let model: string = "";
 let baseUrl: string = "https://api.deepseek.com";
 let keyEnv: string = "DEEPSEEK_API_KEY";
 let thinking: string = "";
+let context: string = "128000";
 // La variable del .conf, aunque manden las de OPENAI_*.
 let configKeyEnv: string = "";
 
@@ -49,7 +52,7 @@ let blind: boolean = false;         // el modelo ha rechazado una petición con 
 let sentImages: boolean = false;
 let bodyFile: string = "";
 
-@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:secrets\nllm: chat/completions en streaming"; }
+@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:context,llm:secrets\nllm: chat/completions en streaming"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "llm_model", "");
@@ -59,12 +62,14 @@ let bodyFile: string = "";
   if (env.length > 0) keyEnv = env;
   configKeyEnv = keyEnv;
   thinking = option(options, "llm_thinking", "");
+  context = option(options, "llm_context", context);
   const envUrl: string = process.env["OPENAI_BASE_URL"] ?? "";
   if (envUrl.length > 0) {
     baseUrl = envUrl;
     keyEnv = (process.env["OPENAI_API_KEY"] ?? "").length > 0 ? "OPENAI_API_KEY" : "none";
     model = process.env["OPENAI_MODEL"] ?? "";
     thinking = "";
+    context = process.env["OPENAI_CONTEXT"] ?? "128000";
     if (model.length == 0) return err<string>("con OPENAI_BASE_URL hace falta OPENAI_MODEL");
   }
   if (model.length == 0) return err<string>("falta la opción llm_model");
@@ -326,6 +331,7 @@ function event(line: string): Result<string> {
     if (payload.length > 0) { model = payload; blind = false; }
     return ok(model);
   }
+  if (service == "llm:context") return ok(context);
   if (service == "llm:secrets") return ok(configKeyEnv == "none" ? "OPENAI_API_KEY" : configKeyEnv + ",OPENAI_API_KEY");
   return err<string>("servicio desconocido: " + service);
 }

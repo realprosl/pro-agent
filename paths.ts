@@ -1,5 +1,6 @@
 // Rutas confinadas en una carpeta raíz, para las herramientas de ficheros
 // (no forma parte del protocolo de plugins). Vale para rutas que aún no existen.
+import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
 
 export function realPath(path: string): string {
@@ -42,4 +43,17 @@ export function resolveInside(root: string, wanted: string): Result<string, stri
   }
   if (real != root && real.startsWith(root + "/") == false) return err<string>("ruta fuera de " + root + ": " + wanted);
   return ok(real);
+}
+
+/** Donde el núcleo guarda enteras las salidas largas (tui/output.ts). */
+export function outputsFolder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/outputs"; }
+
+// Como resolveInside, pero deja leer también las salidas guardadas.
+export function resolveReadable(root: string, wanted: string): Result<string, string> {
+  const inside = resolveInside(root, wanted);
+  if (inside.isOk() || wanted.startsWith("/") == false) return inside;
+  const outputs: string = realPath(outputsFolder());
+  if (outputs.length == 0) return inside;
+  const saved = resolveInside(outputs, wanted);
+  return saved.isOk() ? saved : inside;
 }

@@ -21,7 +21,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `enter` | envía (si está trabajando, se pone en cola) |
 | `alt+enter` o `\` al final | otra línea |
 | `esc` | cancela la respuesta o la orden en marcha |
-| `y` / `a` / `n` | permitir una vez / siempre en la sesión / no |
+| `y` / `a` / `p` / `n` | permitir una vez / siempre en la sesión / siempre en el proyecto / no |
 | `pgup` `pgdn` | desplazar |
 | `↑` `↓` | historial |
 | `ctrl+o` | salida completa de las herramientas |
@@ -29,8 +29,8 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+c` | salir |
 
-Órdenes: `/help`, `/new`, `/compact`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
-añadan los plugins (`/skill`, `/attach`).
+Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
+añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
 
@@ -53,10 +53,55 @@ añadan los plugins (`/skill`, `/attach`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `system.ts` (prompt del
-sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` es la lógica del plugin de skills. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts`, `headless.ts` (`-p`), `system.ts` (prompt del
+sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
+
+## Permisos
+
+`read`, `grep`, `glob`, `skill` y `agent` solo leen y no preguntan. Antes de escribir o ejecutar se pregunta, y la
+pregunta enseña la regla que se guardaría con «siempre». También se escriben en el `.conf`:
+
+```
+allow bash(git status:*)      # esa orden y lo que siga
+allow bash(npm test)          # justo esa
+allow edit(docs/**)           # esas rutas
+ask bash(git push:*)
+deny read(.env)               # tampoco lo verá grep
+```
+
+- Gana la más estricta: `deny`, `ask`, `allow`. `/permissions` las enseña, añade y quita.
+- Una orden compuesta solo se permite sola si lo están todas sus partes. Con `$(…)`, redirecciones a ficheros,
+  `sh -c`, `find -exec`… se pregunta siempre.
+- Se pregunta siempre, diga lo que diga una regla, al borrar la carpeta personal o el proyecto y al escribir en `.git`.
+- Las guardadas con `p` van en `~/.pro-agent/permissions`, nunca en el proyecto: un repositorio no puede darse permisos.
+- `deny bash(…)` evita descuidos, no un ataque: hay mil formas de escribir lo mismo. Y `deny read(.env)` no impide un
+  `cat .env` que tú autorices.
+
+Es el plugin `permissions`: sin él se pregunta por herramientas enteras.
+
+## Sin pantalla
+
+```bash
+pro-agent -p "explica qué hace @src/main.ts"
+git diff | pro-agent -p -                          # lee la petición de la entrada
+pro-agent -p "pasa las pruebas" --allow 'bash(npm test:*)' --json
+```
+
+Escribe la respuesta y sale: 0 si fue bien y 1 si no. `--json` da `result`, `error`, `input_tokens`, `output_tokens` y
+`session`. Como nadie puede contestar, lo que pediría permiso se rechaza salvo con `--allow` o `--yes`.
+
+La herramienta `agent` usa esto para encargar investigaciones a otro agente con su propio contexto: aquí solo vuelve la
+conclusión. Puede leer y buscar, no cambiar nada.
+
+## Conversaciones largas
+
+- Al llegar al 80 % del contexto (`option compact_at`) resume lo más antiguo, conserva los últimos turnos y sigue con lo
+  que estaba haciendo. También si la API dice que no cabe. Tras tres intentos fallidos lo deja. El tamaño del contexto
+  es `option llm_context`, u `OPENAI_CONTEXT` si usas las variables `OPENAI_*` (128000 si no se dice).
+- Una salida de más de 30.000 bytes se guarda entera en `~/.pro-agent/outputs` (se borra a la semana). El modelo ve el
+  principio y el final, y puede leer el resto o buscar en él.
 
 ## Lo que se gasta
 
@@ -132,6 +177,15 @@ con `@dlexport`:
 - `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
   `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
 - `prompt:<nombre>` devuelve un trozo del prompt del sistema.
+- `hook:<evento>` se mete en lo que hace el núcleo. Puede haber varios por evento, en el orden de carga. Responde `pass`,
+  `replace\n<texto>` o `deny\n<motivo>`:
+
+  | Evento | Recibe | Puede |
+  |---|---|---|
+  | `tool.check` | registros `tool`, `args` | cambiar los argumentos, impedir, `allow` o `ask\n<motivo>`. Si falla, la llamada no se hace |
+  | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
+  | `prompt.system` | el prompt entero | cambiarlo |
+  | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |
 - `start:<nombre>` devuelve una línea para la pantalla de inicio.
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).

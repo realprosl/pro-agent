@@ -2,6 +2,7 @@
 import { readFileSync, existsSync, mkdirSync, renameSync, rmSync } from "estatic:fs";
 import { basename, dirname } from "estatic:path";
 import { spawnSync } from "estatic:child_process";
+import { shellQuote } from "../common";
 import { realPath, resolveInside } from "../paths";
 import { Skill, parseSkill, validName, summary } from "./format";
 import { home, userFolder, projectFolder } from "./store";
@@ -51,12 +52,11 @@ export function parseRequest(text: string): Result<Request, string> {
   return ok(request);
 }
 
-function quoted(text: string): string { return "'" + text.replaceAll("'", "'\\''") + "'"; }
 
 // Sin preguntar usuario ni clave: no hay dónde contestar.
 export function cloneCommand(request: Request, into: string): string {
-  const branch: string = request.branch.length > 0 ? "--branch " + quoted(request.branch) + " " : "";
-  return "mkdir -p " + quoted(dirname(into)) + " && GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}\" git clone --quiet --depth 1 " + branch + "-- " + quoted(request.url) + " " + quoted(into);
+  const branch: string = request.branch.length > 0 ? "--branch " + shellQuote(request.branch) + " " : "";
+  return "mkdir -p " + shellQuote(dirname(into)) + " && GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}\" git clone --quiet --depth 1 " + branch + "-- " + shellQuote(request.url) + " " + shellQuote(into);
 }
 
 function lines(program: string, args: string[]): string[] {

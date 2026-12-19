@@ -114,3 +114,6 @@ export function page(text: string, offset: number, limit: number): string {
   if (i < lines.length) out = out + "[quedan " + numberToString(lines.length - i) + " líneas; sigue con offset " + numberToString(i + 1) + "]";
   return out;
 }
+
+// `text` como una sola palabra para /bin/sh.
+export function shellQuote(text: string): string { return "'" + text.replaceAll("'", "'\\''") + "'"; }

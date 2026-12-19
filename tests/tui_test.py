@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "skills", "attach"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "permissions", "skills", "attach"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -390,6 +390,154 @@ check("no se queda sin modelo", wait(fd, s, "se quedaría sin modelo"), s)
 send(fd, "/plugin load %s\r" % conf)
 check("un fichero que no es un plugin no rompe nada", wait(fd, s, "dlopen"), s)
 close(pid, fd)
+
+# Buscar, permisos por orden, salidas largas y ganchos.
+def idle():
+    """Espera a que el agente quede libre: con él ocupado, las órdenes se rechazan."""
+    end = time.time() + 10
+    while time.time() < end:
+        wait(fd, s, "\0", 0.15)
+        if "esc cancela" not in s.text().split("╭")[0][-200:]: return
+def script(*steps): return "guion " + json.dumps(steps, ensure_ascii=False)
+def ask(text, seconds=10):
+    """Envía un guion y espera a que acabe; devuelve los resultados de sus herramientas."""
+    send(fd, text + "\r")
+    found = wait(fd, s, "guion acabado", seconds)
+    out = ["", ""] + results(text)[-len(json.loads(text[6:])):] if found else []
+    if found: idle(); send(fd, "/clear\r"); idle()
+    return out
+put(work + "/src/a.ts", "const aguja = 1;\n" + "x" * 900 + " aguja\n")
+put(work + "/src/hondo/b.tsx", "Aguja aparte\n"); put(work + "/.env", "CLAVE=aguja\n"); put(work + "/-raro.txt", "aguja con guion\n")
+put(work + "/node_modules/x.ts", "aguja\n")
+searches = [["grep", {"pattern": "aguja"}], ["grep", {"pattern": "aguja", "include": "*.ts", "files_only": True, "path": "src"}], ["grep", {"pattern": "nada-de-nada"}],
+            ["grep", {"pattern": "'; touch colado; '"}], ["grep", {"pattern": "("}], ["grep", {"pattern": "root", "path": "/etc/passwd"}], ["grep", {"pattern": "AGUJA", "ignore_case": True, "path": "src/hondo"}],
+            ["glob", {"pattern": "*.{ts,tsx}"}], ["glob", {"pattern": "src/*.ts"}], ["glob", {"pattern": "*.tsx", "path": "src"}], ["glob", {"pattern": "'; touch colado; '"}], ["glob", {"pattern": "*", "path": "/etc"}]]
+deny = os.path.join(home, "deny.conf")
+with open(conf) as f: base = f.read()
+with open(deny, "w") as f: f.write(base + "deny read(.env)\ndeny bash(rm:*)\nask bash(git push:*)\n")
+bare = os.path.join(home, "sin_rg"); os.makedirs(bare)
+for folder in os.environ["PATH"].split(":"):
+    for name in (os.listdir(folder) if os.path.isdir(folder) else []):
+        if name != "rg" and not os.path.lexists(bare + "/" + name): os.symlink(folder + "/" + name, bare + "/" + name)
+for label, path in (("rg", os.environ["PATH"]), ("grep", bare)):
+    if label == "rg" and not shutil.which("rg"): continue
+    pid, fd, s = start(env={"PATH": path}); wait(fd, s, "herramientas:")
+    r = ask(script(*searches), 30) or [""] * 14
+    r = r[2:]
+    check("grep busca en todo el proyecto (%s)" % label, "src/a.ts:1:const aguja = 1;" in r[0] and "./" not in r[0] and "-raro.txt" in r[0] and ("node_modules" not in r[0] or label == "rg"), s)
+    check("y recorta las líneas enormes (%s)" % label, max(map(len, r[0].split("\n"))) <= 400)
+    check("grep con filtro y solo nombres (%s)" % label, r[1].strip() == "src/a.ts")
+    check("grep sin resultados lo dice (%s)" % label, "(sin resultados)" in r[2])
+    check("un patrón no puede ejecutar nada (%s)" % label, not os.path.exists(work + "/colado") and not os.path.exists(work + "/src/colado"))
+    check("grep explica una expresión mal escrita (%s)" % label, "error" in r[4].lower() or "unmatched" in r[4].lower())
+    check("grep y glob no salen de la raíz (%s)" % label, "fuera de" in r[5] and "fuera de" in r[11])
+    check("grep sin distinguir mayúsculas (%s)" % label, "src/hondo/b.tsx:1:Aguja aparte" in r[6])
+    check("glob por nombre, con carpetas y alternativas (%s)" % label, "src/a.ts\nsrc/hondo/b.tsx" in r[7] and r[8].strip() == "src/a.ts" and r[9].strip() == "src/hondo/b.tsx", s)
+    close(pid, fd)
+
+conf = deny
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+r = ask(script(["read", {"path": ".env"}], ["grep", {"pattern": "aguja"}], ["grep", {"pattern": "aguja", "path": ".env"}], ["bash", {"command": "echo a && sudo rm -rf src"}]))[2:]
+check("deny read impide leerlo, también con grep", "no permitido" in r[0] and "src/a.ts" in r[1] and "CLAVE" not in r[1] and "no permitido" in r[2], s)
+check("deny bash vale dentro de una orden compuesta", "no permitido: lo prohíbe la regla deny bash(rm:*)" in r[3] and os.path.exists(work + "/src/a.ts"))
+touch = lambda name: script(["bash", {"command": "touch %s 2>&1 | head -5" % name}])
+send(fd, touch("uno.txt") + "\r")
+check("el permiso dice qué regla se guardaría", wait(fd, s, "→ bash(touch:*)"), s)
+send(fd, "a"); check("y la cumple en la sesión", wait(fd, s, "guion acabado") and os.path.exists(work + "/uno.txt"), s); idle()
+check("la siguiente parecida no pregunta", ask(touch("dos.txt")) != [] and os.path.exists(work + "/dos.txt"), s)
+send(fd, script(["bash", {"command": "touch tres.txt > fuera.txt"}]) + "\r")
+check("lo que no se puede comprobar no se recuerda", wait(fd, s, "¿Permitir bash?") and "siempre" not in s.text() and "no se puede comprobar" in s.text(), s)
+send(fd, "a"); time.sleep(0.4); check("ni con la tecla", not os.path.exists(work + "/tres.txt"), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, script(["bash", {"command": "git push origin main"}]) + "\r")
+check("una regla ask pregunta y dice por qué", wait(fd, s, "lo pide la regla ask bash(git push:*)"), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, script(["write", {"path": ".git/hooks/x", "content": "x"}]) + "\r")
+check("escribir en .git siempre pregunta", wait(fd, s, "ficheros internos de git"), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, script(["bash", {"command": "mkdir carpeta"}]) + "\r"); wait(fd, s, "¿Permitir bash?"); send(fd, "p"); wait(fd, s, "guion acabado"); idle()
+send(fd, "/permissions\r"); check("/permissions las enseña", wait(fd, s, "allow bash(mkdir:*)") and "deny read(.env)" in s.text(), s)
+close(pid, fd)
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+check("las del proyecto siguen otro día", ask(script(["bash", {"command": "mkdir carpeta2"}])) != [] and os.path.isdir(work + "/carpeta2"), s)
+send(fd, "/permissions remove bash(mkdir:*)\r"); wait(fd, s, "Quitada")
+send(fd, script(["bash", {"command": "mkdir carpeta3"}]) + "\r"); check("hasta que se quitan", wait(fd, s, "¿Permitir bash?"), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); close(pid, fd)
+
+conf = os.path.join(home, "test.conf")
+pid, fd, s = start("--allow", "bash(seq:*)"); wait(fd, s, "herramientas:")
+r = ask(script(["bash", {"command": "seq 1 20000"}]))[2:]
+saved = re.search(r"en (/\S+\.txt)", r[0]) if r else None
+check("una salida larga se guarda entera", saved and open(saved.group(1)).read() == "".join("%d\n" % i for i in range(1, 20001)), s)
+check("y el modelo ve el principio y el final", r and r[0].startswith("1\n2\n") and r[0].endswith("20000\n") and len(r[0]) < 30000)
+r = ask(script(["read", {"path": saved.group(1), "offset": 10000, "limit": 2}], ["grep", {"pattern": "^12345$", "path": saved.group(1)}], ["read", {"path": saved.group(1) + "/../../../.env"}]))[2:] if saved else [""] * 3
+check("puede leerla y buscar en ella, y nada más de ahí fuera", r[0].startswith("10000\n10001\n") and "12345:12345" in r[1] and "error" in r[2], s)
+if hola:
+    send(fd, "/plugin load %s/gancho.so\r" % hola); wait(fd, s, "gancho: cargado")
+    put(work + "/secreto.txt", "la contraseña es 1234"); put(work + "/corto.txt", "texto-corto")
+    r = ask(script(["read", {"path": "prohibido.txt"}], ["read", {"path": "averiado.txt"}], ["read", {"path": "corto.txt"}], ["read", {"path": "secreto.txt"}]))[2:]
+    check("gancho tool.check: impide", "no permitido: no se toca lo prohibido" in r[0], s)
+    check("uno que falla también impide", "no permitido: falló un gancho" in r[1])
+    check("y puede cambiar los argumentos", "contenido de las notas" in r[2])
+    check("gancho tool.result: cambia lo que ve el modelo", r[3].strip() == "la ******** es 1234")
+    check("gancho prompt.system", "Firmado por el gancho." in system())
+    send(fd, "/compact\r"); wait(fd, s, "conversación compactada")
+    check("gancho session.compact", "Conserva los nombres" in last_request()["messages"][-1]["content"])
+close(pid, fd)
+
+# Compactación automática. "lleno" cuenta los tokens de verdad.
+put(work + "/gordo.txt", "\n".join("línea %d %s" % (i, "y" * 80) for i in range(90)))
+small = os.path.join(home, "small.conf")
+with open(small, "w") as f: f.write(base + "option llm_context 10000\n")
+conf = small
+pid, fd, s = start("--model", "lleno"); wait(fd, s, "herramientas:")
+send(fd, "haz un largo-trabajo con gordo.txt\r")
+check("compacta solo a mitad del trabajo y lo termina", wait(fd, s, "trabajo terminado", 25), s)
+sent = [json.loads(l) for l in open(log) if json.loads(l)["model"] == "lleno"]
+size = lambda q: len(json.dumps(q, ensure_ascii=False).encode()) // 3
+check("sin pasarse nunca del contexto", max(map(size, sent)) < 10000)
+after = [q["messages"] for q in sent if "Resumen de la conversación anterior" in json.dumps(q, ensure_ascii=False)]
+check("conserva los últimos turnos y la petición literal", after and "La petición en curso, literal:\nhaz un largo-trabajo" in after[0][1]["content"] and any(m["role"] == "tool" for m in after[0]), s)
+summaries = [q for q in sent if "Resume esta" in str(q["messages"][-1]["content"])]
+check("al resumir manda las mismas herramientas (por la caché)", summaries and all(q["tools"] == sent[0]["tools"] for q in summaries))
+check("la pantalla no se borra", "conversación compactada" in s.text() or "trabajo terminado" in s.text()); close(pid, fd)
+pid, fd, s = start("--model", "mudo"); wait(fd, s, "herramientas:")
+send(fd, "haz un largo-trabajo con gordo.txt\r")
+check("si no consigue resumir, sigue y deja de intentarlo a la tercera", wait(fd, s, "trabajo terminado", 25), s)
+tries = [l for l in open(log) if json.loads(l)["model"] == "mudo" and "Resume esta" in json.loads(l)["messages"][-1]["content"]]
+check("lo intenta tres veces", len(tries) == 3); close(pid, fd)
+conf = os.path.join(home, "test.conf")
+pid, fd, s = start("--model", "estrecho"); wait(fd, s, "herramientas:")
+send(fd, "haz un largo-trabajo con gordo.txt\r")
+check("si la API dice que no cabe, compacta y repite", wait(fd, s, "trabajo terminado", 25) and any("Resumen de la conversaci" in l and '"estrecho"' in l for l in open(log)), s); close(pid, fd)
+
+# Modo -p.
+def run(*args, stdin="", env=None, where=None):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}; e.update(HOME=home, DEEPSEEK_API_KEY="test-key", **(env or {}))
+    return subprocess.run([here + "/build/pro-agent", "--config", where or conf, *args], input=stdin, capture_output=True, text=True, cwd=work, env=e, timeout=40)
+r = run("-p", "hola -p")
+check("-p responde por la salida y sale", r.returncode == 0 and r.stdout == "eco: hola -p\n" and r.stderr == "", None)
+r = run("--json", "-p", "-", stdin="por la entrada\n"); data = json.loads(r.stdout)
+check("-p - lee la entrada y --json da el resultado", data["result"] == "eco: por la entrada" and data["error"] == "" and data["input_tokens"] == 11 and os.path.exists(data["session"]))
+r = run("-p", script(["bash", {"command": "touch sin-permiso.txt"}], ["glob", {"pattern": "notas.md"}]), "--no-session")
+check("-p no hace lo que necesita permiso", r.returncode == 0 and not os.path.exists(work + "/sin-permiso.txt") and "nadie puede autorizarlo" in results(script(["bash", {"command": "touch sin-permiso.txt"}], ["glob", {"pattern": "notas.md"}]))[-2])
+run("--allow", "bash(touch:*)", "-p", script(["bash", {"command": "touch con-permiso.txt"}])); check("salvo con --allow", os.path.exists(work + "/con-permiso.txt"))
+run("--yes", "-p", script(["write", {"path": "con-yes.txt", "content": "x"}], ["bash", {"command": "rm -rf ."}])); check("o con --yes, que no llega a borrar el proyecto", os.path.exists(work + "/con-yes.txt"))
+r = run("-p", "caida"); check("-p avisa del error y sale con 1", r.returncode == 1 and "servidor saturado" in r.stderr and r.stdout == "")
+r = run("-p", "qué dice @notas.md"); check("-p admite @ruta", "contenido de las notas" in content("")[0])
+r = run("--opcion-rara"); check("explica cómo se usa", r.returncode == 2 and "--allow regla" in r.stdout)
+busy = subprocess.Popen([here + "/build/pro-agent", "--config", conf, "--allow", "bash", "-p", script(["bash", {"command": "sleep 33"}])], cwd=work, env={**os.environ, "HOME": home, "DEEPSEEK_API_KEY": "test-key"}, stdout=subprocess.DEVNULL, start_new_session=True)
+alive = lambda: subprocess.run(["pgrep", "-fx", "sleep 33"], capture_output=True, text=True).stdout.split()
+for _ in range(60):
+    if alive(): break
+    time.sleep(0.1)
+running = alive(); os.killpg(busy.pid, signal.SIGINT); busy.wait(); time.sleep(0.3)
+check("ctrl+c para también lo que estaba ejecutando", running and not alive())
+r = run("--json", "-p", script(["agent", {"prompt": "investiga esto"}])); data = json.loads(r.stdout)
+nested = [json.loads(l) for l in open(log) if json.loads(l)["messages"][-1]["content"] == "investiga esto"]
+check("el agente encargado responde con su conclusión", results(script(["agent", {"prompt": "investiga esto"}]))[-1] == "eco: investiga esto" and data["result"] == "guion acabado")
+check("no puede encargar a otro ni ve esta conversación", nested and "agent" not in [t["function"]["name"] for t in nested[0]["tools"]] and len(nested[0]["messages"]) == 2)
+check("y lo que gasta se suma", data["input_tokens"] == 33)
 
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))

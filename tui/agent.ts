@@ -2,12 +2,15 @@
 // en una función que arranca el siguiente.
 import { signal } from "easy-tui/tui";
 import { parseInt } from "estatic:number";
-import { parseTranscript, record, cleanUtf8, charStart } from "../common";
-import { addEntry, appendToLast, dropLast, pushRecord, transcript, newSession, clearScreen } from "./state";
-import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables } from "./registry";
+import { parseTranscript, record, cleanUtf8 } from "../common";
+import { addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
+import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, hasService, contextLimit, compactAt } from "./registry";
 import { runProcess, cancelProcess } from "./proc";
 import { draft } from "./ui";
-import { beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
+import { Verdict, checkTool, filterResult, checkCompact } from "./hooks";
+import { beginOutput, addOutput, endOutput, shorten } from "./output";
+import { subagentArgs, subagentResult } from "./subagent";
+import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
 import { Attachment, Message, attached } from "./attachments";
 
 export interface PendingCall { tool: string; args: string; }
@@ -24,8 +27,26 @@ export const pendingCall = signal<PendingCall>(noCall);
 /** Qué reintento viene y cuándo. */
 export const retryNote = signal<string>("");
 
+/** Por qué se pregunta ("" si es lo normal) y qué reglas lo permitirían siempre, una por línea. */
+export const askReason = signal<string>("");
+export const offer = signal<string>("");
+/** Se está resumiendo la conversación. */
+export const summarizing = signal(false);
+
 let steps: number = 0;
 let compacting: boolean = false;
+// Compactación: lo que se conserva empieza en `split`. La automática sigue después con
+// lo que estaba haciendo.
+let split: number = 0;
+let instructions: string = "";
+let automatic: boolean = false;
+let light: boolean = false;          // segundo intento, con los resultados recortados
+let overflowed: boolean = false;     // ya se compactó porque la petición no cabía
+let compactFailures: number = 0;
+let sinceCompact: number = 1000;     // peticiones desde la última
+let bytesAtRequest: number = -1;
+// Nadie puede contestar (-p, --yes).
+let unattended: boolean = false;
 let systemPrompt: string = "";
 
 // Respuesta en curso.
@@ -48,16 +69,21 @@ let callArgs: string[] = [];
 let callPos: number = 0;
 let cutCall: number = -1;       // la llamada que llegó a medias
 let allowed: string[] = [];
-let toolOutput: string = "";
 
-const maxToolText: number = 30000;
+const maxCompactFailures: number = 3;
 const maxRetries: number = 4;
 const maxRetryWait: number = 60;
 
 export function setSystemPrompt(text: string): void { systemPrompt = text; }
+export function setUnattended(): void { unattended = true; }
+
+function setCompacting(on: boolean): void {
+  compacting = on;
+  summarizing.set(on);
+}
 
 function setIdle(): void {
-  compacting = false;
+  setCompacting(false);
   phase.set("idle");
 }
 
@@ -153,6 +179,53 @@ function startModel(): void {
   }
   steps = steps + 1;
   retries = 0;
+  if (tooFull() && startAutoCompact("")) return;
+  sendRequest();
+}
+
+// Lo que ocupará la próxima petición, en tokens: lo que dijo el proveedor en la última
+// más lo añadido después (unos 3 bytes por token, tirando por lo alto).
+function estimate(): number {
+  const known: number = spent.peek().context;
+  if (known == 0) return historyBytes() / 3;
+  return bytesAtRequest < 0 ? known : known + Math.max(0, historyBytes() - bytesAtRequest) / 3;
+}
+
+function tooFull(): boolean {
+  const limit: number = contextLimit();
+  return limit > 0 && compactAt() > 0 && compactFailures < maxCompactFailures && estimate() > limit * compactAt() / 100;
+}
+
+// Resume lo más antiguo y conserva los últimos turnos. Devuelve false si no se puede.
+function startAutoCompact(reason: string): boolean {
+  // Se conserva un 20 % del contexto; si el modelo ha dicho que no cabe, su límite de
+  // verdad es menor y se conserva un 20 % de lo que hay.
+  const room: number = reason.length > 0 ? historyBytes() : contextLimit() * 3;
+  split = splitPoint(Math.max(6000, room / 5));
+  if (split <= 1) return false;
+  const checked = checkCompact("");
+  if (checked.isOk() == false) {
+    compactFailures = maxCompactFailures;
+    addEntry("info", "no se compacta: " + checked.error());
+    return false;
+  }
+  // Si hay que compactar cada dos por tres, lo conservado ya llena el contexto.
+  if (sinceCompact < 3) compactFailures = compactFailures + 1;
+  instructions = checked.value();
+  automatic = true;
+  light = reason.length > 0;
+  setCompacting(true);
+  addEntry("info", reason.length > 0 ? reason : `contexto al ${Math.round(100 * estimate() / contextLimit())} %: compactando lo más antiguo…`);
+  sendRequest();
+  return true;
+}
+
+// La compactación automática no salió: se sigue sin ella, y a la tercera se deja.
+function giveUpCompact(why: string): void {
+  compactFailures = compactFailures + 1;
+  addEntry("info", `no se ha podido compactar (${why})` + (compactFailures >= maxCompactFailures ? "; no se vuelve a intentar solo: usa /compact o /new" : ""));
+  setCompacting(false);
+  retries = 0;
   sendRequest();
 }
 
@@ -160,12 +233,14 @@ function sendRequest(): void {
   resetReply();
   beginRequest();
   startedAt = Date.now();
-  let payload: string = transcript();
+  // Las herramientas van también al resumir: sin ellas cambia el principio de la petición
+  // y se pierde la caché.
+  let payload: string = compacting ? transcriptUntil(split, light) : transcript();
   if (compacting) {
-    payload = payload + record("user", "Resume esta conversación para continuarla después: objetivo, decisiones, ficheros tocados y lo que falta. Solo el resumen.");
-  } else {
-    payload = payload + record("tools", toolDefinitions());
-  }
+    payload = payload + record("user", "Resume esta conversación para que otro pueda continuarla sin haberla leído: qué pide el usuario (con sus palabras si hay matices), decisiones tomadas y por qué, ficheros tocados y qué se cambió, órdenes y errores que importan, y lo que falta. No llames a herramientas. Responde solo con el resumen." + (instructions.length > 0 ? "\n" + instructions : ""));
+  } else bytesAtRequest = historyBytes();
+  payload = payload + record("tools", toolDefinitions());
+  sinceCompact = sinceCompact + 1;
   const request = callService("llm:request", payload);
   if (request.isOk() == false) {
     addEntry("error", request.error());
@@ -225,6 +300,7 @@ function userMessage(message: Message): void {
   }
   pushRecord("user", message.text);
   steps = 0;
+  overflowed = false;
 }
 
 // Atiende el primer mensaje que se escribió mientras trabajaba.
@@ -232,6 +308,14 @@ function nextQueued(): void {
   if (queue.peek().length == 0) { setIdle(); return; }
   userMessage(takeQueued());
   startModel();
+}
+
+// ¿El servidor la ha rechazado porque no cabe?
+function isOverflow(): boolean {
+  if (httpStatus == 413) return true;
+  if (httpStatus != 400 && httpStatus != 422) return false;
+  const text: string = failure.toLowerCase();
+  return (text.includes("context") && (text.includes("length") || text.includes("window") || text.includes("exceed"))) || text.includes("too long") || text.includes("too many tokens") || text.includes("maximum context");
 }
 
 function onModelDone(code: number, errors: string, timedOut: boolean): void {
@@ -255,6 +339,16 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   if (failure.length == 0 && compacting && finishReason == "length") {
     failure = "el resumen se cortó por el límite de tokens; la conversación sigue como estaba";
   }
+  if (compacting && failure.length == 0 && answer.trim().length == 0) failure = "el modelo no escribió el resumen";
+  if (failure.length > 0 && compacting && httpStatus != 401 && httpStatus != 403 && code == 0) {
+    const rejected: boolean = httpStatus == 400 || httpStatus == 413;
+    if (rejected && light == false) { light = true; retries = 0; sendRequest(); return; }
+    if (automatic) { giveUpCompact(failure); return; }
+  }
+  if (failure.length > 0 && compacting == false && overflowed == false && isOverflow()) {
+    overflowed = true;
+    if (startAutoCompact("la conversación no cabe en el modelo: compactando lo más antiguo…")) return;
+  }
   if (failure.length > 0) {
     addEntry("error", failure);
     if (answer.length > 0 && compacting == false) keepAnswer();
@@ -263,16 +357,21 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
     return;
   }
   if (compacting) {
-    newSession(systemPrompt);
-    clearScreen();
-    pushRecord("user", "Resumen de la conversación anterior:\n" + answer);
+    const summary: string = answer;
+    const resume: boolean = automatic;
+    replaceHistory(systemPrompt, split, summary);
+    if (resume == false) clearScreen();
     addEntry("info", "conversación compactada");
-    addEntry("assistant", answer);
+    if (resume == false) { addEntry("assistant", summary); compactFailures = 0; }
     emptyContext();
-    compacting = false;
-    nextQueued();
+    bytesAtRequest = -1;
+    sinceCompact = 0;
+    setCompacting(false);
+    retries = 0;
+    if (resume) sendRequest(); else nextQueued();
     return;
   }
+  overflowed = false;
   if (finishReason == "length" && callIds.length > 0) {
     // La última llamada llegó a medias: no se ejecuta ni se guarda su JSON roto.
     const last: number = callIds.length - 1;
@@ -294,25 +393,27 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
 }
 
 function finishCall(result: string): void {
-  let text: string = result.replaceAll(String.fromCharCode(0), "");
-  if (text.length > maxToolText) text = "[recortado; se muestra el final]\n" + text.substring(charStart(text, text.length - maxToolText));
-  text = cleanUtf8(text);
+  let text: string = cleanUtf8(shorten(result).replaceAll(String.fromCharCode(0), ""));
+  text = shorten(filterResult(callNames[callPos], callArgs[callPos], text));
   pushRecord("tool", callIds[callPos] + "\n" + text);
   addEntry("result", text);
   callPos = callPos + 1;
 }
 
-function onToolOutput(chunk: string): void {
-  toolOutput = toolOutput + chunk;
-  if (toolOutput.length > 2 * maxToolText) toolOutput = toolOutput.substring(toolOutput.length - maxToolText - 1);
-}
+function onToolOutput(chunk: string): void { addOutput(chunk); }
 
 function onToolDone(code: number, errors: string, timedOut: boolean): void {
-  let result: string = toolOutput + errors;
-  if (timedOut) result = result + "\n[cortado: superó el tiempo máximo]";
-  else if (code != 0) result = result + `\n[código de salida ${code}]`;
-  if (result.length == 0) result = "(sin salida)";
-  finishCall(result);
+  addOutput(errors);
+  if (timedOut) addOutput("\n[cortado: superó el tiempo máximo]");
+  else if (code != 0) addOutput(`\n[código de salida ${code}]`);
+  const result: string = endOutput();
+  finishCall(result.length == 0 ? "(sin salida)" : result);
+  nextCall();
+}
+
+function onAgentDone(code: number, errors: string, timedOut: boolean): void {
+  const output: string = endOutput();
+  finishCall(timedOut ? "error: el agente superó el tiempo máximo" : output.trim().length == 0 ? "error: " + errors : subagentResult(output));
   nextCall();
 }
 
@@ -333,9 +434,15 @@ function execute(): boolean {
   if (reply.startsWith("exec\n")) {
     const rest: string = reply.substring(5);
     const eol: number = rest.indexOf("\n");
-    toolOutput = "";
+    beginOutput();
     phase.set("tool");
     runShell(rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
+    return false;
+  }
+  if (reply.startsWith("agent\n")) {
+    beginOutput();
+    phase.set("tool");
+    runProcess("env", subagentArgs(), reply.substring(6), 1800, onToolOutput, onAgentDone);
     return false;
   }
   finishCall("error: respuesta del plugin no reconocida");
@@ -348,8 +455,28 @@ function describeCall(): void {
   pendingCall.set({ tool: callNames[callPos], args: callArgs[callPos] });
 }
 
-function mustAsk(): boolean {
-  return needsConfirmation(callNames[callPos]) && allowed.includes(callNames[callPos]) == false;
+// Qué hacer con la llamada actual: "" ejecutarla, "ask" preguntar, o por qué no se puede.
+function decide(): string {
+  const name: string = callNames[callPos];
+  const verdict: Verdict = checkTool(name, callArgs[callPos]);
+  callArgs[callPos] = verdict.args;
+  describeCall();
+  if (verdict.decision == "allow") return "";
+  if (verdict.decision == "deny") return "no permitido: " + verdict.reason;
+  const normal: boolean = needsConfirmation(name) && allowed.includes(name) == false;
+  if (verdict.decision == "pass" && normal == false) return "";
+  if (unattended) return "no permitido: " + (verdict.reason.length > 0 ? verdict.reason + " y " : "") + "nadie puede autorizarlo";
+  askReason.set(verdict.reason);
+  const rules = hasService("permission:suggest") ? callService("permission:suggest", record("tool", name) + record("args", callArgs[callPos])) : ok<string, string>(name);
+  offer.set(rules.isOk() ? rules.value() : "");
+  return "ask";
+}
+
+// Recuerda lo que se ofreció, en la sesión o en el proyecto.
+function remember(scope: string): void {
+  if (hasService("permission:remember") == false) { allowed.push(callNames[callPos]); return; }
+  const saved = callService("permission:remember", record("scope", scope) + record("rules", offer.peek()));
+  if (saved.isOk() == false) addEntry("error", saved.error());
 }
 
 function nextCall(): void {
@@ -360,8 +487,10 @@ function nextCall(): void {
       finishCall("error: la llamada llegó incompleta (límite de tokens) y no se ha ejecutado; repítela en partes más pequeñas");
       continue;
     }
-    if (mustAsk()) { phase.set("confirm"); return; }   // se ve en la pregunta
+    const verdict: string = decide();
+    if (verdict == "ask") { phase.set("confirm"); return; }   // se ve en la pregunta
     showCall();
+    if (verdict.length > 0) { finishCall(verdict); continue; }
     if (execute() == false) return;
   }
   // Lo escrito mientras tanto entra antes de la siguiente respuesta.
@@ -375,11 +504,11 @@ let taskDone: (code: number, output: string, cancelled: boolean) => void = (code
 // plugin). `onDone` puede enviar un mensaje o lanzar otra.
 export function runTask(label: string, command: string, seconds: number, onDone: (code: number, output: string, cancelled: boolean) => void): void {
   taskDone = onDone;
-  toolOutput = "";
+  beginOutput();
   pendingCall.set({ tool: label, args: "" });
   phase.set("command");
   runShell(command, seconds, (code: number, errors: string, timedOut: boolean): void => {
-    const output: string = toolOutput + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : "");
+    const output: string = endOutput() + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : "");
     setIdle();
     const done = taskDone;
     done(timedOut && code == 0 ? 124 : code, cleanUtf8(output), false);
@@ -394,16 +523,18 @@ export function submit(text: string, files: Attachment[]): void {
   startModel();
 }
 
-// Respuesta a "¿ejecutar?": "y" sí, "a" siempre en esta sesión, "n" no.
+// Respuesta a "¿ejecutar?": "y" sí, "a" siempre en esta sesión, "p" siempre en este proyecto, "n" no.
 export function answerConfirmation(choice: string): void {
   if (phase.peek() != "confirm") return;
+  if ((choice == "a" || choice == "p") && offer.peek().length == 0) return;
   showCall();
   if (choice == "n") {
     finishCall("el usuario no ha permitido ejecutarlo");
     nextCall();
     return;
   }
-  if (choice == "a") allowed.push(callNames[callPos]);
+  if (choice == "a") remember("session");
+  if (choice == "p") remember("project");
   if (execute()) nextCall();
 }
 
@@ -427,17 +558,26 @@ export function abort(): void {
   setIdle();
 }
 
-export function compact(): void {
+// /compact: resume toda la conversación. `text` son instrucciones del usuario.
+export function compact(text: string): void {
   if (phase.peek() != "idle") return;
-  compacting = true;
-  steps = 0;
+  const checked = checkCompact(text);
+  if (checked.isOk() == false) { addEntry("info", "no se compacta: " + checked.error()); return; }
+  instructions = checked.value();
+  split = historyLength();
+  automatic = false;
+  light = false;
+  retries = 0;
+  setCompacting(true);
   addEntry("info", "compactando…");
-  startModel();
+  sendRequest();
 }
 
 export function reset(): void {
   if (phase.peek() != "idle") return;
   allowed = [];
+  compactFailures = 0;
+  bytesAtRequest = -1;
   resetUsage();
   newSession(systemPrompt);
   clearScreen();
