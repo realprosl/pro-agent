@@ -8,6 +8,7 @@ import { draft } from "../ui";
 function iconState(): string {
   if (draft.get().startsWith("/")) return "comando";
   const now: string = phase.get();
+  if (now == "command") return "comando";
   if (now == "confirm" || now == "tool") return pendingCall.get().tool == "bash" ? "terminal" : "fichero";
   return now == "model" || now == "wait" ? "pensando" : "prompt";
 }

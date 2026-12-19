@@ -41,6 +41,11 @@ export function pushRecord(role: string, text: string): void {
   save(role, content);
 }
 
+// Cambia el prompt del sistema de la conversación en curso.
+export function replaceSystem(text: string): void {
+  if (roles.length > 0 && roles[0] == "system") contents[0] = cleanUtf8(text);
+}
+
 export function transcript(): string {
   const parts: string[] = [];
   for (let i = 0; i < roles.length; i++) parts.push(record(roles[i], contents[i]));

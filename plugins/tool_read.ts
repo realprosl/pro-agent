@@ -2,17 +2,14 @@
 // Argumento: JSON {"path", "offset"?, "limit"?}. Solo dentro de tool_root.
 import { readFileSync, readdirSync, statSync } from "estatic:fs";
 import JSON from "estatic:json";
-import { option, charStart } from "../common";
+import { line, field } from "../views";
+import { option, page } from "../common";
 import { realPath, resolveInside } from "../paths";
 
 class Args { path: string; offset: number | undefined; limit: number | undefined;
   constructor() { this.path = ""; this.offset = undefined; this.limit = undefined; } }
 
 let root: string = ".";
-// Con los avisos tiene que caber en los 30000 que guarda el núcleo: si no, se
-// perdería el principio.
-const maxBytes: number = 29000;
-const maxLines: number = 2000;
 const maxFile: number = 4194304;
 
 @dlexport("plugin_info") function info(): string { return "tool-read\ntool:read\ntool:read: lee un fichero o lista una carpeta"; }
@@ -50,20 +47,15 @@ const maxFile: number = 4194304;
   if (info.value().size > maxFile) return err<string>("fichero demasiado grande (usa bash): " + args.path);
   const data = readFileSync(real);
   if (data.isOk() == false) return err<string>("no se puede leer: " + args.path);
-  const lines: string[] = data.value().split("\n");
-  const from: number = args.offset === undefined ? 1 : Math.max(1, args.offset);
-  const count: number = args.limit === undefined ? maxLines : Math.min(maxLines, args.limit);
-  let out: string = "";
-  let i: number = from - 1;
-  while (i < lines.length && i < from - 1 + count && out.length + lines[i].length <= maxBytes) {
-    out = out + lines[i] + "\n";
-    i = i + 1;
-  }
-  // Una línea que no cabe ni sola se recorta: si no, se pediría siempre el mismo offset.
-  if (out.length == 0 && i < lines.length && lines[i].length > maxBytes) {
-    out = lines[i].substring(0, charStart(lines[i], maxBytes)) + "\n[línea " + numberToString(i + 1) + " recortada: mide " + numberToString(lines[i].length) + " bytes; usa bash para ver el resto]\n";
-    i = i + 1;
-  }
-  if (i < lines.length) out = out + "[quedan " + numberToString(lines.length - i) + " líneas; sigue con offset " + numberToString(i + 1) + "]";
-  return ok("done\n" + out);
+  return ok("done\n" + page(data.value(), args.offset === undefined ? 1 : args.offset, args.limit === undefined ? 0 : args.limit));
+}
+
+// Lo que se enseña también al pedir permiso: no puede ocultar nada de la llamada.
+@dlexport("plugin_view") function view(surface: string, service: string, payload: string): Result<string> {
+  if (surface != "terminal") return ok("");
+  const path: string = field(payload, "path");
+  if (path.length == 0) return ok("");
+  const from: string = field(payload, "offset");
+  const count: string = field(payload, "limit");
+  return ok(line("title", "read " + path + (from.length > 0 ? " desde la línea " + from : "") + (count.length > 0 ? " (" + count + " líneas)" : "")));
 }

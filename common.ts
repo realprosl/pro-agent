@@ -88,3 +88,29 @@ export function cleanUtf8(text: string): string {
   parts.push(text.substring(from));
   return parts.join("");
 }
+
+// Con los avisos tiene que caber en los 30000 bytes que guarda el núcleo: si no,
+// se perdería el principio.
+const pageBytes: number = 29000;
+const pageLines: number = 2000;
+
+// Un trozo de `text` desde la línea `offset` (desde 1), con `limit` líneas como
+// mucho (0: las que quepan), y al final cómo seguir.
+export function page(text: string, offset: number, limit: number): string {
+  const lines: string[] = text.split("\n");
+  const from: number = Math.max(1, offset);
+  const count: number = limit < 1 ? pageLines : Math.min(pageLines, limit);
+  let out: string = "";
+  let i: number = from - 1;
+  while (i < lines.length && i < from - 1 + count && out.length + lines[i].length <= pageBytes) {
+    out = out + lines[i] + "\n";
+    i = i + 1;
+  }
+  // Una línea que no cabe ni sola se recorta: si no, se pediría siempre el mismo offset.
+  if (out.length == 0 && i < lines.length && lines[i].length > pageBytes) {
+    out = lines[i].substring(0, charStart(lines[i], pageBytes)) + "\n[línea " + numberToString(i + 1) + " recortada: mide " + numberToString(lines[i].length) + " bytes; usa bash para ver el resto]\n";
+    i = i + 1;
+  }
+  if (i < lines.length) out = out + "[quedan " + numberToString(lines.length - i) + " líneas; sigue con offset " + numberToString(i + 1) + "]";
+  return out;
+}

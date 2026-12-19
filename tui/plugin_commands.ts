@@ -1,0 +1,74 @@
+// Órdenes "/" que tratan con plugins: /plugin, del núcleo, y las que ofrecen ellos
+// (servicios "command:<nombre>").
+import { spawnSync } from "estatic:child_process";
+import { parseInt } from "estatic:number";
+import { record } from "../common";
+import { addEntry } from "./state";
+import { runTask, submit } from "./agent";
+import { refreshSystem } from "./system";
+import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, modelName } from "./registry";
+
+// Ruta absoluta de lo que se escribe en la entrada (admite "~/").
+function absolute(path: string): string {
+  const r = spawnSync("/bin/sh", ["-c", "case $1 in '~/'*) set -- \"$HOME/${1#??}\";; esac; realpath -- \"$1\"", "sh", path]);
+  return r.status == 0 ? r.stdout.trim() : "";
+}
+
+function changed(result: Result<string, string>, what: string): void {
+  if (result.isOk() == false) { addEntry("error", result.error()); return; }
+  refreshSystem();
+  addEntry("info", `${result.value()}: ${what}`);
+}
+
+export function pluginCommand(text: string): void {
+  const words: string[] = text.split(" ").filter((word: string): boolean => word.length > 0);
+  if (words.length == 0) { addEntry("info", pluginList()); return; }
+  const replace: boolean = words.includes("--replace");
+  const rest: string = words.slice(1).filter((word: string): boolean => word != "--replace").join(" ");
+  if (words[0] == "load" && rest.length > 0) {
+    const path: string = absolute(rest);
+    if (path.length == 0) { addEntry("error", `no existe ${rest}`); return; }
+    changed(addPlugin(path, replace, false), `cargado. Para tenerlo siempre, añade «plugin ${path}» a tui.conf`);
+    return;
+  }
+  if (words[0] == "reload" && rest.length > 0) {
+    const path: string = pluginPath(rest);
+    if (path.length == 0) { addEntry("error", `no hay ningún plugin ${rest}`); return; }
+    const model: string = modelName.peek();
+    changed(addPlugin(path, true, false), "recargado");
+    selectModel(model);
+    return;
+  }
+  if (words[0] == "unload" && rest.length > 0) { changed(removePlugin(rest), "descargado"); return; }
+  addEntry("error", "uso: /plugin · /plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
+}
+
+export function hasCommand(name: string): boolean { return hasService("command:" + name); }
+
+// La carga son registros: args (lo escrito) y, tras un "exec", result ("código\nsalida").
+// El plugin responde:
+//   done\n<texto>               se enseña (con su vista, si la tiene)
+//   send\n<mensaje>             se envía al modelo como si lo escribiera el usuario
+//   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
+export function runPlugin(name: string, args: string): void { step(name, record("args", args)); }
+
+function step(name: string, payload: string): void {
+  const called = callService("command:" + name, payload);
+  if (called.isOk() == false) { addEntry("error", called.error()); refreshSystem(); return; }
+  const reply: string = called.value();
+  if (reply.startsWith("exec\n")) {
+    const rest: string = reply.substring(5);
+    const eol: number = rest.indexOf("\n");
+    runTask("/" + name, rest.substring(eol + 1), parseInt(rest.substring(0, eol)), (code: number, output: string, cancelled: boolean): void => {
+      const back: string = payload + record("result", numberToString(code) + "\n" + output);
+      // Cancelado: se le avisa para que recoja, pero ya no se enseña nada.
+      if (cancelled) callService("command:" + name, back);
+      else step(name, back);
+    });
+    return;
+  }
+  refreshSystem();
+  if (reply.startsWith("send\n")) { submit(reply.substring(5)); return; }
+  if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
+  addEntry("error", "respuesta del plugin no reconocida");
+}

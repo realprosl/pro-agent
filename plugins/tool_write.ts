@@ -3,6 +3,7 @@
 import { writeFileSync, mkdirSync } from "estatic:fs";
 import { dirname } from "estatic:path";
 import JSON from "estatic:json";
+import { line, field, chomp } from "../views";
 import { option } from "../common";
 import { realPath, resolveInside } from "../paths";
 
@@ -34,4 +35,12 @@ let root: string = ".";
   const written = writeFileSync(real, args.content);
   if (written.isOk() == false) return err<string>("no se puede escribir: " + args.path);
   return ok("done\nescrito " + args.path + " (" + numberToString(args.content.length) + " bytes)");
+}
+
+// Lo que se enseña también al pedir permiso: no puede ocultar nada de la llamada.
+@dlexport("plugin_view") function view(surface: string, service: string, payload: string): Result<string> {
+  if (surface != "terminal") return ok("");
+  const path: string = field(payload, "path");
+  if (path.length == 0) return ok("");
+  return ok(line("title", "write " + path) + line("add", chomp(field(payload, "content"))));
 }

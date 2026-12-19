@@ -27,7 +27,8 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+o` | salida completa de las herramientas |
 | `ctrl+c` | salir |
 
-Órdenes: `/help`, `/new`, `/compact`, `/model [nombre]`, `/tools`, `/clear`, `/quit`.
+Órdenes: `/help`, `/new`, `/compact`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
+añadan los plugins (`/skill`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
 
@@ -50,7 +51,27 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `proc.ts` (procesos). Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `system.ts` (prompt del
+sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` es la lógica del plugin de skills. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+
+## Skills
+
+El plugin `skills` usa carpetas con un `SKILL.md` ([agentskills.io](https://agentskills.io/specification)).
+El modelo ve solo el nombre y la descripción; carga el resto cuando le hace falta.
+
+```
+/skill                                        las que hay
+/skill install usuario/repo [nombre | *]      desde GitHub (si hay varias, las enseña)
+/skill install https://github.com/…/tree/main/skills/pdf
+/skill install ./carpeta --project            en .agents/skills del proyecto
+/skill nombre petición                        usar una
+/skill remove nombre [--project]
+```
+
+Se buscan, por orden de prioridad, en `.pro-agent/skills` y `.agents/skills` del proyecto y en esas
+mismas carpetas de tu usuario. Se instalan en `~/.pro-agent/skills`. Una skill son instrucciones de
+otra persona para tu agente: léela antes. Su código solo se ejecuta con `bash`, que pide permiso
+(`allowed-tools` no se tiene en cuenta). Las del proyecto se cargan solas, como `AGENTS.md`.
 
 ## Requisitos
 
@@ -59,17 +80,32 @@ Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib`, `g++` y `curl`. Prueba
 
 ## Escribir un plugin
 
-Un fichero `.ts` en `plugins/` que exporta con `@dlexport`:
+Un plugin es una **lógica** y, si la necesita, una **vista**. Es un fichero `.ts` en `plugins/` que exporta
+con `@dlexport`:
 
 - `plugin_info()` → `nombre\nservicios separados por comas\ndescripciones`.
 - `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`.
 - `plugin_schema()` (herramientas): su definición JSON (`name`, `description`, `parameters`).
-- `plugin_call(servicio, carga)`: atiende un servicio. Los errores van en el `Result`.
+- `plugin_call(servicio, carga)`: la lógica, obligatoria. Atiende un servicio; los errores van en el `Result`.
+- `plugin_view(superficie, servicio, carga)` (opcional): la vista. Para `terminal` devuelve registros de
+  `views.ts` (`title`, `command`, `add`, `del`, `plain`, `dim`) y el núcleo los pinta. `html` está reservada
+  para un trozo de HTML: todavía no hay ninguna superficie que la pida. Con `""`, o sin vista, se enseña
+  el texto tal cual.
 
-`./build.sh` compila todos; cada línea `plugin` del `.conf` carga uno.
+`./build.sh` compila todos; cada línea `plugin` del `.conf` carga uno. Con el agente en marcha:
+
+```
+/plugin                              los que hay y qué ofrecen
+/plugin load ruta.so [--replace]     añadir uno, o cambiar el que ofrece lo mismo
+/plugin reload nombre                tras recompilarlo
+/plugin unload nombre
+```
 
 - `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
   `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
+- `prompt:<nombre>` devuelve un trozo del prompt del sistema.
+- `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
+  responde `done\n<texto>`, `send\n<mensaje para el modelo>` o `exec\n<segundos>\n<orden>`.
 - El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`). Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
 
@@ -77,4 +113,4 @@ Un fichero `.ts` en `plugins/` que exporta con `@dlexport`:
 
 - Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
   confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
-- Los plugins se cargan una vez al arrancar. Solo Linux y macOS (probado en Linux).
+- `/plugin load` solo lo escribe la persona; el modelo no puede cargar plugins por su cuenta. Solo Linux y macOS (probado en Linux).

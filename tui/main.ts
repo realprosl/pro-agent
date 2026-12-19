@@ -11,7 +11,7 @@ import { App } from "./app";
 import { setProject } from "./componentes/estado";
 import { loadConfig, basePrompt, allowAll, toolNames, selectModel } from "./registry";
 import { openSessions, newSession, resumeSession, addEntry } from "./state";
-import { setSystemPrompt } from "./agent";
+import { setBasePrompt, refreshSystem } from "./system";
 import { checkDeadline } from "./proc";
 
 function fail(message: string): void {
@@ -54,7 +54,8 @@ if (existsSync("AGENTS.md")) {
   const notes = readFileSync("AGENTS.md");
   if (notes.isOk()) system = system + "\n\nInstrucciones del proyecto (AGENTS.md):\n" + notes.value();
 }
-setSystemPrompt(system);
+setBasePrompt(system);
+system = refreshSystem();
 setProject(cwd);
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
 if (resume && resumeSession(system)) addEntry("info", "sesión recuperada");

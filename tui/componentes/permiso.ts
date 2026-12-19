@@ -1,6 +1,6 @@
 // La pregunta antes de escribir o ejecutar.
 import { View, theme, useKey, useTerminalSize, Column, Row, Text } from "easy-tui/tui";
-import { Llamada } from "./llamada";
+import { Llamada } from "./vista";
 import { Margen } from "./icono";
 import { Recortado } from "./dibujo";
 import { answerConfirmation, pendingCall } from "../agent";

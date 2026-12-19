@@ -10,7 +10,7 @@ export function setProject(path: string): void { project = path; }
 
 function Actividad(): View {
   const now: string = phase.get();
-  if (now != "model" && now != "tool" && now != "wait") return Empty();
+  if (now != "model" && now != "tool" && now != "command" && now != "wait") return Empty();
   const waiting: number = queue.get().length;
   const doing: string = now == "wait" ? retryNote.get() : now == "model" ? "pensando" : `ejecutando ${pendingCall.get().tool}`;
   const queued: string = waiting > 0 ? ` · ${waiting} en cola` : "";
