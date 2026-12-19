@@ -31,7 +31,7 @@ export interface RecortadoProps { width: number; max: number; before: string; af
 export function Recortado(props: RecortadoProps, child: View): View {
   const p: RecortadoProps = props;
   const t = theme();
-  const style: string = p.warn ? "" + t.warning : "\x1b[3m" + t.subtle;
+  const style: string = p.warn ? "" + t.warning : "\x1b[3m" + t.muted;
   return host([child], (me: View) => {
     let self: View = me;
     const inner = painted(self.children[0]);
@@ -41,7 +41,8 @@ export function Recortado(props: RecortadoProps, child: View): View {
     const shown: string[] = extra > 0 ? inner.lines.slice(0, p.max) : inner.lines;
     let out: string[] = shown.map((line: string): string => pad(line, inner.width));
     if (extra > 0) {
-      const note: string = `${p.before}${extra} ${p.after}`;
+      const after: string = extra == 1 ? p.after.replace("líneas", "línea") : p.after;
+      const note: string = `${p.before}${extra} ${after}`;
       out.push(pad(`${style}${note}\x1b[0m`, visibleWidth(note)));
     }
     self.lines = out;

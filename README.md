@@ -25,10 +25,12 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `pgup` `pgdn` | desplazar |
 | `↑` `↓` | historial |
 | `ctrl+o` | salida completa de las herramientas |
+| `ctrl+v` | pega una imagen (o texto) del portapapeles |
+| `ctrl+x` | quita el último adjunto |
 | `ctrl+c` | salir |
 
 Órdenes: `/help`, `/new`, `/compact`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
-añadan los plugins (`/skill`).
+añadan los plugins (`/skill`, `/attach`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
 
@@ -53,6 +55,21 @@ añadan los plugins (`/skill`).
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `system.ts` (prompt del
 sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` es la lógica del plugin de skills. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+
+## Imágenes y archivos
+
+Lo hace el plugin `attach`:
+
+- **Imágenes** (PNG, JPEG, GIF, WebP, hasta 10 MB): `ctrl+v` con una captura en el portapapeles, o suelta el
+  fichero en la ventana. Hace falta `wl-clipboard` (Wayland) o `xclip` (X11); en macOS, nada. Por SSH el
+  portapapeles no se puede leer. Se guardan en `~/.pro-agent/attachments` y no se borran solas.
+- **Archivos**: `@ruta` en el mensaje (`@"con espacios"`), `/attach ruta` o soltándolo en la ventana. El texto
+  va en el mensaje; de un binario, solo dónde está.
+- Pegar varias líneas no envía nada. Un texto muy largo va como adjunto.
+- Si el modelo no admite imágenes, avisa y repite el mensaje sin ellas.
+
+Para dictar con otro programa, que **pegue** el texto en vez de teclearlo: así un salto de línea no lo envía y
+una «y» no contesta a un permiso.
 
 ## Skills
 
@@ -104,8 +121,11 @@ con `@dlexport`:
 - `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
   `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
 - `prompt:<nombre>` devuelve un trozo del prompt del sistema.
+- `start:<nombre>` devuelve una línea para la pantalla de inicio.
+- `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
+  registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
-  responde `done\n<texto>`, `send\n<mensaje para el modelo>` o `exec\n<segundos>\n<orden>`.
+  responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>` o `exec\n<segundos>\n<orden>`.
 - El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`). Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
 

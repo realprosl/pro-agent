@@ -23,5 +23,13 @@ export function Permiso(): View {
       Text(`¿Permitir ${call.tool}?`, { color: t.warning, bold: true }),
       Recortado({ width: inner, max: rows, before: "  … ", after: "líneas más (ctrl+o para verlas)", warn: true },
         Row({ gap: 0 }, Text("  "), Llamada(call.tool, call.args, inner - 2))),
-      Text("[y] sí  [a] siempre  [n] no  [esc] cancelar", { color: t.subtle })));
+      Row({ gap: 2 },
+        Tecla("y", "sí"),
+        Tecla("a", `siempre ${call.tool} en esta sesión`),
+        Tecla("n", "no"),
+        Tecla("esc", "cancelar"))));
+}
+
+function Tecla(key: string, what: string): View {
+  return Row({ gap: 1 }, Text(`[${key}]`, { color: theme().warning, bold: true }), Text(what));
 }

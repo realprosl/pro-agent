@@ -4,11 +4,12 @@
 //
 //   llm:request  transcripción -> configuración de curl (-K -)
 //                roles: system, user, assistant, call ("id\nnombre\njson"),
-//                       reasoning (antes de su assistant), tool ("id\nresultado"), tools (definiciones separadas por comas)
+//                       reasoning (antes de su assistant), tool ("id\nresultado"), tools (definiciones separadas por comas),
+//                       image ("nombre\nmime\nruta") y file ("nombre\ntexto"), antes de su user
 //   llm:event    una línea de la respuesta ("data: …", o "http: <estado> <retry-after>" al final)
 //                -> registros text / reasoning / call / usage / done / error,
 //                   status ("<estado> <segundos>"), finish (por qué terminó) y
-//                   retry (fallo pasajero del proveedor)
+//                   retry (fallo pasajero del proveedor) y notice (aviso para el usuario)
 //   llm:model    "" -> modelo actual; "<nombre>" lo cambia
 //   llm:secrets  "" -> variables de entorno con claves, separadas por comas (bash no las ve)
 //
@@ -25,6 +26,8 @@
 // no se le devuelve el reasoning_content de sus turnos anteriores.
 import process from "estatic:process";
 import JSON from "estatic:json";
+import { mkdirSync, writeFileSync, rmSync } from "estatic:fs";
+import { spawnSync } from "estatic:child_process";
 import { jsonEscape, jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonAsString, jsonAsNumber, jsonIsArray, jsonIsString, jsonIsNumber, jsonIsObject } from "estatic:json";
 import { option, parseTranscript, record } from "../common";
 
@@ -34,6 +37,14 @@ let keyEnv: string = "DEEPSEEK_API_KEY";
 let thinking: string = "";
 // La variable del .conf, aunque manden las de OPENAI_*.
 let configKeyEnv: string = "";
+
+// Imágenes: van en base64 dentro del mensaje. Se guardan ya codificadas porque la
+// conversación se envía entera cada vez.
+let imagePaths: string[] = [];
+let imageData: string[] = [];
+let blind: boolean = false;         // el modelo ha rechazado una petición con imágenes
+let sentImages: boolean = false;
+let bodyFile: string = "";
 
 @dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:secrets\nllm: chat/completions en streaming"; }
 
@@ -65,6 +76,39 @@ function curlString(s: string): string {
   return "\"" + s.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"").replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t") + "\"";
 }
 
+function encoded(path: string): string {
+  for (let i = 0; i < imagePaths.length; i++) { if (imagePaths[i] == path) return imageData[i]; }
+  const r = spawnSync("/bin/sh", ["-c", "base64 < \"$1\" | tr -d '\\n'", "sh", path]);
+  if (r.stdout.length == 0) return "";
+  imagePaths.push(path);
+  imageData.push(r.stdout);
+  return r.stdout;
+}
+
+// El contenido de un mensaje del usuario: un texto o, si hay imágenes, una lista.
+function userContent(text: string, files: string[], images: string[]): string {
+  let full: string = "";
+  for (const file of files) {
+    const eol: number = file.indexOf("\n");
+    full = full + "<archivo nombre=" + quoted(file.substring(0, eol)) + ">\n" + file.substring(eol + 1) + "\n</archivo>\n\n";
+  }
+  const parts: string[] = [];
+  for (const image of images) {
+    const fields: string[] = image.split("\n");
+    const data: string = blind ? "" : encoded(fields[2]);
+    if (data.length == 0) full = full + "[imagen «" + fields[0] + "» sin enviar: " + (blind ? "el modelo no admite imágenes" : "ya no está en el disco") + "]\n";
+    else parts.push("{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:" + fields[1] + ";base64," + data + "\"}}");
+  }
+  if (parts.length == 0) return quoted(full + text);
+  sentImages = true;
+  return "[{\"type\":\"text\",\"text\":" + quoted(full + text) + "}," + parts.join(",") + "]";
+}
+
+function forgetBody(): void {
+  if (bodyFile.length > 0) rmSync(bodyFile);
+  bodyFile = "";
+}
+
 function request(payload: string): Result<string> {
   let key: string = "";
   if (keyEnv != "none") {
@@ -79,12 +123,23 @@ function request(payload: string): Result<string> {
   const messages: string[] = [];
   let tools: string = "";
   let reasoning: string = "";
+  let files: string[] = [];
+  let images: string[] = [];
+  sentImages = false;
   let i: number = 0;
   while (i < roles.length) {
     const role: string = roles[i];
     const content: string = contents[i];
     if (role == "reasoning") {
       reasoning = content;
+      i = i + 1;
+    } else if (role == "image" || role == "file") {
+      if (role == "image") images.push(content); else files.push(content);
+      i = i + 1;
+    } else if (role == "user") {
+      messages.push("{\"role\":\"user\",\"content\":" + userContent(content, files, images) + "}");
+      files = [];
+      images = [];
       i = i + 1;
     } else if (role == "tools") {
       tools = content;
@@ -129,7 +184,17 @@ function request(payload: string): Result<string> {
   if (key.length > 0) config = config + "header = " + curlString("Authorization: Bearer " + key) + "\n";
   config = config + "header = \"Content-Type: application/json\"\n";
   config = config + "write-out = " + curlString("\nhttp: %{http_code} %header{retry-after}\n") + "\n";
-  config = config + "data-binary = " + curlString(body) + "\n";
+  forgetBody();
+  if (sentImages) {
+    // curl no admite líneas de más de 10 MB en su configuración: va en un fichero,
+    // que se borra al terminar la respuesta.
+    const folder: string = (process.env["HOME"] ?? "") + "/.pro-agent/tmp";
+    mkdirSync(folder, { recursive: true });
+    bodyFile = folder + "/body-" + numberToString(process.pid) + ".json";
+    const saved = writeFileSync(bodyFile, body);
+    if (saved.isOk() == false) return err<string>("no se puede escribir en " + folder);
+    config = config + "data-binary = " + curlString("@" + bodyFile) + "\n";
+  } else config = config + "data-binary = " + curlString(body) + "\n";
   return ok(config);
 }
 
@@ -150,7 +215,14 @@ function seconds(text: string): number {
 function event(line: string): Result<string> {
   if (line.startsWith("http:")) {
     const parts: string[] = line.substring(5).trim().split(" ");
-    return ok(record("status", numberToString(seconds(parts[0])) + " " + numberToString(parts.length > 1 ? seconds(parts[1]) : 0)));
+    const status: number = seconds(parts[0]);
+    let extra: string = "";
+    forgetBody();
+    if (sentImages && (status == 400 || status == 415 || status == 422)) {
+      blind = true;
+      extra = record("notice", "la API ha rechazado el mensaje con imágenes: se repite sin ellas (/model " + model + " vuelve a probar)") + record("retry", "");
+    }
+    return ok(extra + record("status", numberToString(status) + " " + numberToString(parts.length > 1 ? seconds(parts[1]) : 0)));
   }
   if (line.startsWith("data:") == false) return ok("");
   const data: string = line.substring(5).trim();
@@ -202,7 +274,7 @@ function event(line: string): Result<string> {
   if (service == "llm:request") return request(payload);
   if (service == "llm:event") return event(payload);
   if (service == "llm:model") {
-    if (payload.length > 0) model = payload;
+    if (payload.length > 0) { model = payload; blind = false; }
     return ok(model);
   }
   if (service == "llm:secrets") return ok(configKeyEnv == "none" ? "OPENAI_API_KEY" : configKeyEnv + ",OPENAI_API_KEY");

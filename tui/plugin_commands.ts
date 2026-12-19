@@ -5,6 +5,7 @@ import { parseInt } from "estatic:number";
 import { record } from "../common";
 import { addEntry } from "./state";
 import { runTask, submit } from "./agent";
+import { takeRecords } from "./attachments";
 import { refreshSystem } from "./system";
 import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, modelName } from "./registry";
 
@@ -22,7 +23,7 @@ function changed(result: Result<string, string>, what: string): void {
 
 export function pluginCommand(text: string): void {
   const words: string[] = text.split(" ").filter((word: string): boolean => word.length > 0);
-  if (words.length == 0) { addEntry("info", pluginList()); return; }
+  if (words.length == 0) { addEntry("view", pluginList()); return; }
   const replace: boolean = words.includes("--replace");
   const rest: string = words.slice(1).filter((word: string): boolean => word != "--replace").join(" ");
   if (words[0] == "load" && rest.length > 0) {
@@ -49,6 +50,7 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 // El plugin responde:
 //   done\n<texto>               se enseña (con su vista, si la tiene)
 //   send\n<mensaje>             se envía al modelo como si lo escribiera el usuario
+//   attach\n<registros>         se adjunta al mensaje que se está escribiendo (attachments.ts)
 //   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
 export function runPlugin(name: string, args: string): void { step(name, record("args", args)); }
 
@@ -68,7 +70,8 @@ function step(name: string, payload: string): void {
     return;
   }
   refreshSystem();
-  if (reply.startsWith("send\n")) { submit(reply.substring(5)); return; }
+  if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
+  if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }
   if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
   addEntry("error", "respuesta del plugin no reconocida");
 }

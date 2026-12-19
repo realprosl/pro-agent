@@ -1,6 +1,6 @@
 // Pinta la vista "terminal" de un plugin: él dice qué es cada línea y aquí se le
 // da color. Si no tiene vista, se enseña el texto tal cual.
-import { View, theme, Column, Row, Text } from "easy-tui/tui";
+import { View, theme, Column, Row, Text, Empty } from "easy-tui/tui";
 import { parseTranscript } from "../../common";
 import { pluginViewOf } from "../registry";
 import { wrapLines } from "../wrap";
@@ -12,7 +12,7 @@ function Bloque(value: string, first: string, kind: string, width: number): View
   const lines: string = wrapLines(value, width - Math.max(2, first.length)).join("\n");
   if (kind == "command") return Row({ gap: 0 }, Text(first, { color: t.accent, bold: true }), Text(lines, { color: t.accent, bold: true }));
   if (kind == "plain") return Row({ gap: 0 }, Text(first), Text(lines));
-  const color = kind == "del" ? t.danger : kind == "add" ? t.success : t.subtle;
+  const color = kind == "del" ? t.danger : kind == "add" ? t.success : t.muted;
   return Row({ gap: 0 }, Text(first, { color: color }), Text(lines, { color: color }));
 }
 
@@ -34,13 +34,18 @@ function Trozo(kind: string, value: string, width: number): View {
   return Bloque(value, "  ", kind, width);
 }
 
+// Registros de views.ts, uno debajo de otro.
+export function Registros(records: string, width: number): View {
+  const parsed = parseTranscript(records);
+  if (parsed.isOk() == false) return Empty();
+  const values: string[] = parsed.value().contents;
+  return Column({}, ...parsed.value().roles.map((kind: string, i: number): View => Trozo(kind, values[i], width)));
+}
+
 // `plain` es lo que se ve si el plugin no tiene vista para esto.
 export function Vista(service: string, payload: string, plain: string, width: number): View {
-  const parsed = parseTranscript(pluginViewOf(service, "terminal", payload));
-  if (parsed.isOk() == false || parsed.value().roles.length == 0) return Titulo(plain, width);
-  const kinds: string[] = parsed.value().roles;
-  const values: string[] = parsed.value().contents;
-  return Column({}, ...kinds.map((kind: string, i: number): View => Trozo(kind, values[i], width)));
+  const records: string = pluginViewOf(service, "terminal", payload);
+  return records.length == 0 ? Titulo(plain, width) : Registros(records, width);
 }
 
 // Una llamada a una herramienta.
