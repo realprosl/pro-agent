@@ -12,6 +12,13 @@ export const scroll = signal<number>(0);
 /** Salida completa de las herramientas. */
 export const expanded = signal<boolean>(false);
 
+/** La carpeta de trabajo, como se enseña ("~/proyectos/tienda"). */
+let project: string = "";
+export function setProject(path: string, home: string): void {
+  project = path == home ? "~" : home.length > 1 && path.startsWith(home + "/") ? "~" + path.substring(home.length) : path;
+}
+export function projectPath(): string { return project; }
+
 // Añade texto al final de lo escrito, repartido en líneas si tiene varias.
 export function insertText(text: string): void {
   const lines: string[] = (draft.peek() + text.trimEnd()).split("\n");

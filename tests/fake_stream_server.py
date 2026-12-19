@@ -105,8 +105,14 @@ class Handler(BaseHTTPRequestHandler):
         else: events = text("eco: " + last_user) + finish("stop")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
+        hours = lambda n: str(int(time.time()) + n * 3600 + 590)
+        if last_user == "sub-codex":
+            for k, v in {"primary-used-percent": "41.6", "primary-window-minutes": "300", "primary-reset-after-seconds": "7790",
+                         "secondary-used-percent": "92", "secondary-window-minutes": "10080", "secondary-reset-at": hours(76)}.items(): self.send_header("x-codex-" + k, v)
+        if last_user == "sub-claude":
+            for k, v in {"5h-utilization": "0.018", "5h-reset": hours(2), "7d-utilization": "0.765", "7d-reset": hours(76)}.items(): self.send_header("anthropic-ratelimit-unified-" + k, v)
         self.end_headers()
-        for event in [chunk({"reasoning_content": "pienso "}), chunk({"reasoning_content": "un rato"})] + events + [chunk(usage={"prompt_tokens": 11, "completion_tokens": 5})]:
+        for event in [chunk({"reasoning_content": "pienso "}), chunk({"reasoning_content": "un rato"})] + events + [chunk(usage={"prompt_tokens": 11, "completion_tokens": 2}), chunk(usage={"prompt_tokens": 11, "completion_tokens": 5})]:
             self.wfile.write(("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode())
             self.wfile.flush()
             time.sleep(0.002)

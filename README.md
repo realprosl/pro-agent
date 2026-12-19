@@ -56,6 +56,17 @@ Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos genera
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `system.ts` (prompt del
 sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` es la lógica del plugin de skills. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
+En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
+
+## Lo que se gasta
+
+Al pie, en una fila, hay dos componentes (`tui/componentes/uso.ts`):
+
+- **Tokens**: enviados (↑) y recibidos (↓) en la sesión, y lo que ocupa el contexto (`ctx`).
+  Se recupera con `--continue`. Una respuesta cancelada con `esc` no suma: el proveedor no llega a decir cuánto fue.
+- **Suscripción**: cuánto llevas usado de cada ventana (`5h`, `7d`…) y cuánto falta para que se renueve. Solo sale si el
+  proveedor lo manda en sus cabeceras (`x-codex-*`, `anthropic-ratelimit-unified-*`) y hace falta curl 7.84.
+
 ## Imágenes y archivos
 
 Lo hace el plugin `attach`:
@@ -126,7 +137,8 @@ con `@dlexport`:
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>` o `exec\n<segundos>\n<orden>`.
-- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`). Si ofrece
+- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`; sus registros `usage` y
+  `quota` alimentan el pie). Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
 
 ## Límites y seguridad

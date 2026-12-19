@@ -6,8 +6,10 @@
 //                roles: system, user, assistant, call ("id\nnombre\njson"),
 //                       reasoning (antes de su assistant), tool ("id\nresultado"), tools (definiciones separadas por comas),
 //                       image ("nombre\nmime\nruta") y file ("nombre\ntexto"), antes de su user
-//   llm:event    una línea de la respuesta ("data: …", o "http: <estado> <retry-after>" al final)
+//   llm:event    una línea de la respuesta ("data: …", o "quota: …" y "http: <estado> <retry-after>" al final)
 //                -> registros text / reasoning / call / usage / done / error,
+//                   (usage: "<entrada> <salida>"),
+//                   quota (suscripción: "ventana\nporcentaje usado\nrenovación en segundos Unix, 0 si no se sabe"),
 //                   status ("<estado> <segundos>"), finish (por qué terminó) y
 //                   retry (fallo pasajero del proveedor) y notice (aviso para el usuario)
 //   llm:model    "" -> modelo actual; "<nombre>" lo cambia
@@ -29,6 +31,7 @@ import JSON from "estatic:json";
 import { mkdirSync, writeFileSync, rmSync } from "estatic:fs";
 import { spawnSync } from "estatic:child_process";
 import { jsonEscape, jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonAsString, jsonAsNumber, jsonIsArray, jsonIsString, jsonIsNumber, jsonIsObject } from "estatic:json";
+import { parseFloat } from "estatic:number";
 import { option, parseTranscript, record } from "../common";
 
 let model: string = "";
@@ -183,7 +186,7 @@ function request(payload: string): Result<string> {
   config = config + "url = " + curlString(baseUrl + "/chat/completions") + "\n";
   if (key.length > 0) config = config + "header = " + curlString("Authorization: Bearer " + key) + "\n";
   config = config + "header = \"Content-Type: application/json\"\n";
-  config = config + "write-out = " + curlString("\nhttp: %{http_code} %header{retry-after}\n") + "\n";
+  config = config + "write-out = " + curlString("\nquota: " + quotaHeaders + "\nhttp: %{http_code} %header{retry-after}\n") + "\n";
   forgetBody();
   if (sentImages) {
     // curl no admite líneas de más de 10 MB en su configuración: va en un fichero,
@@ -201,6 +204,51 @@ function request(payload: string): Result<string> {
 function textOf(value: constRef<JsonValue>): string { return jsonIsString(value) ? jsonAsString(value) : ""; }
 function intOf(value: constRef<JsonValue>): number { return jsonIsNumber(value) ? jsonAsNumber(value) : 0; }
 
+// Las cabeceras con las que algunos proveedores dicen cómo va la suscripción: ChatGPT
+// (x-codex-*) y Claude (anthropic-ratelimit-unified-*). Las pone también un proxy que
+// las reenvíe. Cada una llega como "clave=valor"; vacía si el servidor no la manda.
+const quotaHeaders: string = [
+  "p1=x-codex-primary-used-percent", "w1=x-codex-primary-window-minutes", "r1=x-codex-primary-reset-at", "a1=x-codex-primary-reset-after-seconds",
+  "p2=x-codex-secondary-used-percent", "w2=x-codex-secondary-window-minutes", "r2=x-codex-secondary-reset-at", "a2=x-codex-secondary-reset-after-seconds",
+  "u5=anthropic-ratelimit-unified-5h-utilization", "r5=anthropic-ratelimit-unified-5h-reset",
+  "u7=anthropic-ratelimit-unified-7d-utilization", "r7=anthropic-ratelimit-unified-7d-reset"
+].map((pair: string): string => pair.replace("=", "=%header{") + "}").join(" ");
+
+// 300 -> "5h", 10080 -> "7d".
+function windowName(minutes: number): string {
+  if (minutes <= 0) return "límite";
+  if (minutes % 1440 == 0) return numberToString(minutes / 1440) + "d";
+  return minutes % 60 == 0 ? numberToString(minutes / 60) + "h" : numberToString(minutes) + "m";
+}
+
+function quota(name: string, percent: string, reset: number): string {
+  if (percent.length == 0) return "";
+  // Hay servidores que dan la hora en milisegundos.
+  const at: number = reset > 100000000000 ? Math.floor(reset / 1000) : reset;
+  return record("quota", name + "\n" + percent + "\n" + numberToString(at));
+}
+
+function quotas(text: string): string {
+  const pairs: string[] = text.split(" ");
+  // Un curl anterior a 7.84 deja "%header{…" tal cual.
+  const get = (key: string): string => {
+    for (const pair of pairs) { if (pair.startsWith(key + "=") && pair.includes("%") == false) return pair.substring(key.length + 1); }
+    return "";
+  };
+  let out: string = "";
+  for (const n of ["1", "2"]) {
+    const after: string = get("a" + n);
+    const at: number = get("r" + n).length > 0 ? seconds(get("r" + n)) : after.length > 0 ? Math.floor(Date.now() / 1000) + seconds(after) : 0;
+    const used: string = get("p" + n);
+    out = out + quota(windowName(seconds(get("w" + n))), used.length > 0 ? numberToString(Math.round(parseFloat(used))) : "", at);
+  }
+  for (const window of ["5", "7"]) {
+    const used: string = get("u" + window);
+    out = out + quota(window == "5" ? "5h" : "7d", used.length > 0 ? numberToString(Math.round(parseFloat(used) * 100)) : "", seconds(get("r" + window)));
+  }
+  return out;
+}
+
 // Segundos de un Retry-After; 0 si falta o es una fecha.
 function seconds(text: string): number {
   let value: number = 0;
@@ -213,6 +261,7 @@ function seconds(text: string): number {
 }
 
 function event(line: string): Result<string> {
+  if (line.startsWith("quota:")) return ok(quotas(line.substring(6).trim()));
   if (line.startsWith("http:")) {
     const parts: string[] = line.substring(5).trim().split(" ");
     const status: number = seconds(parts[0]);
