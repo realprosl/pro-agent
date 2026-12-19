@@ -9,7 +9,7 @@ function iconState(): string {
   if (draft.get().startsWith("/")) return "comando";
   const now: string = phase.get();
   if (now == "confirm" || now == "tool") return pendingCall.get().tool == "bash" ? "terminal" : "fichero";
-  return now == "model" ? "pensando" : "prompt";
+  return now == "model" || now == "wait" ? "pensando" : "prompt";
 }
 
 // "audio" está previsto, pero el agente aún no tiene entrada de voz.

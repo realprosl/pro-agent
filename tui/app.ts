@@ -7,7 +7,7 @@ import { Entrada } from "./componentes/entrada";
 import { Estado, Pie } from "./componentes/estado";
 import { abort, phase } from "./agent";
 import { cancelProcess } from "./proc";
-import { draft, scroll, expanded } from "./ui";
+import { scroll, expanded } from "./ui";
 
 export function App(): View {
   const [width, height] = useTerminalSize();
@@ -16,10 +16,7 @@ export function App(): View {
   useKey("ctrl+o", () => { expanded.set(!expanded.peek()); });
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
-  useKey("escape", () => {
-    const queued: string = abort();
-    if (queued.length > 0) draft.set(queued);
-  });
+  useKey("escape", () => { abort(); });
 
   return Marco({ width: width, height: height, scroll: scroll.get() },
     component("conversacion", Conversacion),

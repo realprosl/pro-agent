@@ -20,11 +20,19 @@ def call(index, ident, name, args):
             for i in range(0, len(raw), 5)]
     return out
 
+def finish(reason): return [{"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}]
+
+seen = {}   # cuántas veces ha llegado cada petición de las que fallan
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
 
     def do_POST(self):
-        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        try: request = json.loads(raw.decode("utf-8"))
+        except ValueError as error:   # como las API reales: UTF-8 no válido = 400
+            self.send_response(400); self.end_headers()
+            self.wfile.write(json.dumps({"error": {"message": "cuerpo no válido: %s" % error}}).encode()); return
         if LOG:
             with open(LOG, "a") as log: log.write(json.dumps(request) + "\n")
         if self.headers.get("Authorization") != "Bearer test-key":
@@ -39,7 +47,17 @@ class Handler(BaseHTTPRequestHandler):
         users = [m["content"] for m in messages if m["role"] == "user"]
         last_user = users[-1]
         last = messages[-1]
-        if "Resume esta" in last_user: events = text("RESUMEN: se crearon ficheros.")
+        seen[last_user] = seen.get(last_user, 0) + 1
+        if last_user == "caida" or (last_user == "satura" and seen[last_user] <= 2):
+            self.send_response(503); self.send_header("Retry-After", "1"); self.end_headers()
+            self.wfile.write(b'{"error":{"message":"servidor saturado"}}'); return
+        if last_user == "corte" and seen[last_user] == 1:   # se cae a media respuesta
+            self.send_response(200); self.end_headers()
+            for event in text("primer-intento"): self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+            return
+        if "Resume esta" in last_user:
+            events = text("RESUMEN: se crearon ficheros.")
+            if any(m["content"] == "resumen largo" for m in messages): events += finish("length")
         elif last_user == "crea":
             done = [m for m in messages if m["role"] == "tool"]
             if len(done) == 0:
@@ -53,7 +71,22 @@ class Handler(BaseHTTPRequestHandler):
             events = call(0, "s1", "bash", {"command": "sleep 30 & sleep 30; echo tarde"}) if last["role"] == "user" else text("fin")
         elif last_user == "fuera":
             events = call(0, "f1", "read", {"path": "../../etc/passwd"}) if last["role"] == "user" else text("no se pudo")
-        else: events = text("eco: " + last_user)
+        elif last_user == "minificado":
+            # Sigue leyendo donde dice el resultado, como haría el modelo.
+            if last["role"] == "user": events = call(0, "m1", "read", {"path": "min.js"})
+            elif "sigue con offset 2]" in last["content"]: events = call(0, "m2", "read", {"path": "min.js", "offset": 2})
+            elif "sigue con offset 3]" in last["content"]: events = call(0, "m3", "read", {"path": "min.js", "offset": 3})
+            else: events = text("leído")
+        elif last_user == "binario":
+            events = call(0, "b1", "bash", {"command": "printf 'x\\377y'; yes ñ | head -c 40000"}) if last["role"] == "user" else text("bytes bien")
+        elif last_user == "clave":
+            events = call(0, "k1", "bash", {"command": "echo \"clave=[$DEEPSEEK_API_KEY] casa=[$HOME]\""}) if last["role"] == "user" else text("vista")
+        elif last_user == "limite": events = text("a medias") + finish("length")
+        elif last_user == "limite-orden":
+            if last["role"] == "user":
+                events = call(0, "l1", "read", {"path": "corto.txt"}) + call(1, "l2", "write", {"path": "cortado.txt", "content": "0123456789"})[:-3] + finish("length")
+            else: events = text("enterado")
+        else: events = text("eco: " + last_user) + finish("stop")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

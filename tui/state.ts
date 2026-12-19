@@ -2,7 +2,7 @@
 // Solo este módulo los modifica.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "estatic:fs";
 import { Signal, signal } from "easy-tui/tui";
-import { record, parseTranscript } from "../common";
+import { record, parseTranscript, cleanUtf8 } from "../common";
 
 // El texto va en su propia señal: al llegar un trozo de respuesta solo se rehace
 // ese mensaje.
@@ -25,6 +25,7 @@ export function appendToLast(text: string): void {
   const all: Entry[] = entries.peek();
   if (all.length > 0) all[all.length - 1].text.update((before: string): string => before + text);
 }
+export function dropLast(): void { entries.set(entries.peek().slice(0, -1)); }
 export function clearScreen(): void { entries.set(none); }
 
 function save(role: string, content: string): void {
@@ -33,7 +34,8 @@ function save(role: string, content: string): void {
   if (done.isOk() == false) { sessionFile = ""; addEntry("error", "no se puede guardar la sesión"); }
 }
 
-export function pushRecord(role: string, content: string): void {
+export function pushRecord(role: string, text: string): void {
+  const content: string = cleanUtf8(text);
   roles.push(role);
   contents.push(content);
   save(role, content);
@@ -87,7 +89,7 @@ export function resumeSession(systemPrompt: string): boolean {
   const open: string[] = [];
   for (let i = 0; i < oldRoles.length; i++) {
     const role: string = oldRoles[i];
-    const content: string = oldContents[i];
+    const content: string = cleanUtf8(oldContents[i]);
     if (role == "tool") {
       if (open.length > 0) open.shift();
     } else if (role != "call") {

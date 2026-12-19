@@ -1,6 +1,6 @@
 // La línea de estado (qué está haciendo) y el pie.
 import { View, theme, useTerminalSize, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
-import { phase, pendingCall, queue, tokensIn, tokensOut } from "../agent";
+import { phase, pendingCall, queue, retryNote, tokensIn, tokensOut } from "../agent";
 import { modelName } from "../registry";
 import { scroll } from "../ui";
 
@@ -10,9 +10,9 @@ export function setProject(path: string): void { project = path; }
 
 function Actividad(): View {
   const now: string = phase.get();
-  if (now != "model" && now != "tool") return Empty();
+  if (now != "model" && now != "tool" && now != "wait") return Empty();
   const waiting: number = queue.get().length;
-  const doing: string = now == "model" ? "pensando" : `ejecutando ${pendingCall.get().tool}`;
+  const doing: string = now == "wait" ? retryNote.get() : now == "model" ? "pensando" : `ejecutando ${pendingCall.get().tool}`;
   const queued: string = waiting > 0 ? ` · ${waiting} en cola` : "";
   return Row({}, Spinner({}), Text(`${doing} · esc cancela${queued}`, { color: theme().primary }));
 }
