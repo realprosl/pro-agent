@@ -2,7 +2,7 @@
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
 import { View, theme, useSignal, useKey, usePaste, useTerminalSize, visibleWidth, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
 import { sliceVisible } from "easy-tui/lib/ansi";
-import { Margen } from "./icono";
+import { IconoEstado } from "./icono";
 import { runCommand } from "../commands";
 import { submit } from "../agent";
 import { Attachment, attached, askInput, dropLastAttachment, takeAttachments } from "../attachments";
@@ -63,11 +63,11 @@ export function Entrada(): View {
 
   return Column({ width: width },
     Adjuntos(attached.get()),
-    ...above.get().map((line: string): View => Text(`  ${line}`, { color: theme().muted })),
-    Row({ gap: 0, valign: "middle" },
-      Margen(),
-      Box({ width: width - 3, focused: true, title: cabecera(modelName.get(), projectPath(), width - 9) },
-        TextInput({ bind: draft, onSubmit: send, width: width - 7, placeholder: "escribe una petición o /help" }))));
+    ...above.get().map((line: string): View => Text(`    ${line}`, { color: theme().muted })),
+    Box({ width: width, focused: true, title: cabecera(modelName.get(), projectPath(), width - 6) },
+      Row({ gap: 0 },
+        IconoEstado(),
+        TextInput({ bind: draft, onSubmit: send, width: width - 6, placeholder: "escribe una petición o /help" }))));
 }
 
 // Lo que va en el borde de arriba: el modelo a la izquierda y la carpeta a la

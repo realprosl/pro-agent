@@ -16,7 +16,7 @@ function iconState(): string {
 // "audio" está previsto, pero el agente aún no tiene entrada de voz.
 export function Icono(state: string): View {
   const t = theme();
-  if (state == "comando") return Text("/", { color: t.accent, bold: true });
+  if (state == "comando") return Text("»", { color: t.accent, bold: true });
   if (state == "terminal") return Text("$", { color: t.warning, bold: true });
   if (state == "fichero") return Text("✎", { color: t.warning, bold: true });
   if (state == "pensando") return Text("✦", { color: t.primary, bold: true });
@@ -24,8 +24,8 @@ export function Icono(state: string): View {
   return Text("›", { color: t.primary, bold: true });
 }
 
-// El icono con su margen; va a la izquierda de la entrada y del permiso. Se
-// actualiza solo.
-export function Margen(): View {
-  return component("icono", () => Row({}, Text(""), Icono(iconState()), Text("")));
+// El estado de ahora, con su espacio detrás: va dentro del recuadro de la entrada y
+// del de la pregunta. Se actualiza solo.
+export function IconoEstado(): View {
+  return component("icono", () => Row({ gap: 0 }, Icono(iconState()), Text(" ")));
 }
