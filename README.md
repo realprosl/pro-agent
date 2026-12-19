@@ -27,6 +27,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+o` | salida completa de las herramientas |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
 | `ctrl+x` | quita el último adjunto |
+| `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
 
 Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
@@ -127,6 +128,26 @@ Lo hace el plugin `attach`:
 Para dictar con otro programa, que **pegue** el texto en vez de teclearlo: así un salto de línea no lo envía y
 una «y» no contesta a un permiso.
 
+## Voz
+
+Pulsa `ctrl+r` o el botón de play/pausa de unos cascos Bluetooth, espera el pitido y habla. Termina solo al callar (o
+repitiendo), y `esc` lo cancela. Lo dictado con los cascos **se envía**; con `ctrl+r` se escribe donde está el
+cursor. Todo ocurre en tu equipo con [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y el audio se borra al terminar.
+
+1. `/voice install` compila whisper.cpp y descarga el modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un
+   equipo lento, `/voice install small-q5_1` (181 MB) y `option voice_model small-q5_1` en `tui.conf`. Necesita git,
+   cmake, un compilador de C++ y curl.
+2. `/voice` dice qué falta. La primera vez, el botón necesita permiso: muestra la orden, que solo abre los botones de
+   cascos (dispositivos `(AVRCP)`), no tu teclado.
+3. Instala `evtest`. Con él, el botón es solo de pro-agent mientras está abierto; sin él, la música responde también.
+
+Con el micrófono de los cascos, estos pasan al modo de llamada mientras grabas, y la música suena peor ese rato. PipeWire hace el cambio solo si
+los cascos son la entrada predeterminada. En ese modo algunos no mandan el botón: deja que termine al callar, o usa
+otro micrófono con `option voice_source`. Con varios pro-agent abiertos, el botón es del primero.
+
+Más opciones en `tui.conf`: `voice_language`, `voice_hint` (palabras que debe reconocer), `voice_send`, `voice_beep`,
+`voice_button`.
+
 ## Skills
 
 El plugin `skills` usa carpetas con un `SKILL.md` ([agentskills.io](https://agentskills.io/specification)).
@@ -194,6 +215,11 @@ con `@dlexport`:
 - El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`; sus registros `usage` y
   `quota` alimentan el pie). Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
+- Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
+  se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con
+  registros: `start` ejecuta su servicio `worker:<nombre>` en otro proceso, `run` una orden, `stop` lo para, y
+  `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla. Ver `tui/actions.ts` y, de ejemplo,
+  `plugins/voice.ts`.
 
 ## Límites y seguridad
 

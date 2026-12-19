@@ -1,0 +1,58 @@
+// Lo que un plugin pide que haga el núcleo cuando pasa algo (arranca, se pulsa su tecla o
+// un proceso suyo dice algo). Son registros:
+//
+//   start    "<nombre>\\n<carga>": ejecuta su servicio worker:<nombre> en otro proceso
+//   run      "<nombre>\\n<orden>": lo mismo con una orden de shell
+//   stop     "<nombre>": mata ese proceso
+//   status   el texto de estado ("" lo quita)
+//   insert   texto para la entrada        send   mensaje para el modelo
+//   notice / error   un aviso
+//
+// Cada línea que escribe un proceso llega al servicio event:<nombre> como "line\\n<texto>",
+// y al acabar, "exit\\n<errores>". La respuesta son más registros.
+import { parseTranscript } from "../common";
+import { callService, hasService, pluginPathOf, servicesOf } from "./registry";
+import { startWorker, stopWorker, workerNames } from "./workers";
+import { subagentProgram } from "./subagent";
+import { addEntry } from "./state";
+import { submit } from "./agent";
+import { insertText, activity } from "./ui";
+
+export function perform(records: string): void {
+  const parsed = parseTranscript(records);
+  if (parsed.isOk() == false) return;
+  const contents: string[] = parsed.value().contents;
+  const kinds: string[] = parsed.value().roles;
+  for (let i = 0; i < kinds.length; i++) {
+    const kind: string = kinds[i];
+    const value: string = contents[i];
+    const eol: number = value.indexOf("\n");
+    const name: string = eol < 0 ? value : value.substring(0, eol);
+    const rest: string = eol < 0 ? "" : value.substring(eol + 1);
+    if (kind == "start") startWorker(name, [...subagentProgram(), "--worker", pluginPathOf("worker:" + name), "worker:" + name, rest], told);
+    else if (kind == "run") startWorker(name, ["/bin/sh", "-c", rest], told);
+    else if (kind == "stop") stopWorker(name);
+    else if (kind == "status") activity.set(value);
+    else if (kind == "insert") insertText(value);
+    else if (kind == "send") submit(value, []);
+    else addEntry(kind == "error" ? "error" : "info", value);
+  }
+}
+
+function told(name: string, event: string): void { ask("event:" + name, event); }
+
+// Llama a un servicio que responde con registros. Devuelve false si no pidió nada.
+export function ask(service: string, payload: string): boolean {
+  if (hasService(service) == false) return false;
+  const reply = callService(service, payload);
+  if (reply.isOk() == false) { addEntry("error", reply.error()); return true; }
+  if (reply.value().length == 0) return false;
+  perform(reply.value());
+  return true;
+}
+
+// Al arrancar y al cambiar los plugins: para lo que se quedó sin dueño y arranca lo que falte.
+export function bootPlugins(names: string[]): void {
+  for (const name of workerNames()) { if (hasService("event:" + name) == false) stopWorker(name); }
+  for (const name of servicesOf("boot:")) { if (names.length == 0 || names.includes(name)) ask("boot:" + name, ""); }
+}

@@ -10,6 +10,9 @@ interface Plugin { name: string; path: string; handle: number; services: string[
 
 let plugins: Plugin[] = [];
 let schemas: string[] = [];
+const noKeys: string[] = [];
+/** Las teclas que atienden los plugins (servicios "key:…"); escape la reparte app.ts. */
+export const pluginKeys = signal<string[]>(noKeys);
 let options: string = "";
 let maxSteps: number = 50;
 let systemText: string = "Eres pro-agent, un agente de programación que trabaja en la terminal del usuario. Usa las herramientas para leer antes de cambiar, haz cambios pequeños y comprueba el resultado. Para buscar usa grep y glob, no bash. Responde breve.";
@@ -23,7 +26,7 @@ function findService(service: string): number {
 }
 
 // Los nombres que hay detrás de un prefijo ("tool:", "command:", "prompt:").
-function servicesOf(prefix: string): string[] {
+export function servicesOf(prefix: string): string[] {
   const out: string[] = [];
   for (const plugin of plugins) {
     for (const service of plugin.services) { if (service.startsWith(prefix)) out.push(service.substring(prefix.length)); }
@@ -84,6 +87,7 @@ export function pluginViewOf(service: string, surface: string, payload: string):
 // Vuelve a pedir las definiciones de las herramientas. Se guardan porque, si
 // cambian en cada petición, el proveedor pierde la caché de la conversación.
 export function refreshSchemas(): void {
+  pluginKeys.set(servicesOf("key:").filter((key: string): boolean => key != "escape"));
   schemas = [];
   for (const plugin of plugins) {
     const schema: string = pluginSchema(plugin.handle);
@@ -164,6 +168,12 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   return ok(fresh.name);
 }
 
+// La librería que ofrece un servicio.
+export function pluginPathOf(service: string): string {
+  for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.path; }
+  return "";
+}
+
 export function pluginPath(name: string): string {
   for (const plugin of plugins) { if (plugin.name == name) return plugin.path; }
   return "";
@@ -183,11 +193,34 @@ export function pluginList(): string {
   return plugins.map((p: Plugin): string => line("title", p.name) + line("dim", p.services.join(", ") + (hasView(p.handle) ? " · con vista" : ""))).join("");
 }
 
+// En un proceso aparte: carga solo ese plugin y atiende un servicio suyo.
+export function runWorker(configPath: string, extra: string, pluginPath: string, service: string, payload: string): Result<string, string> {
+  const read = readConfig(configPath);
+  if (read.isOk() == false) return err<string>(read.error());
+  options = options + extra;
+  const opened = openPlugin(pluginPath);
+  if (opened.isOk() == false) return err<string>(opened.error());
+  return callPlugin(opened.value().handle, service, payload);
+}
+
 // `path` debe ser absoluta: las rutas de los plugins son relativas a su carpeta.
 // `extra` son opciones de la línea de órdenes ("clave=valor\\n"), que se suman.
 export function loadConfig(path: string, extra: string): Result<boolean, string> {
+  const read = readConfig(path);
+  if (read.isOk() == false) return err<boolean>(read.error());
+  options = options + extra;
+  for (const pluginPath of read.value()) {
+    const added = addPlugin(pluginPath, false, true);
+    if (added.isOk() == false) return err<boolean>(added.error());
+  }
+  if (missingModel(plugins)) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
+  return ok(true);
+}
+
+// Lee las opciones y devuelve los plugins que hay que cargar.
+function readConfig(path: string): Result<string[], string> {
   const text = readFileSync(path);
-  if (text.isOk() == false) return err<boolean>("no se puede leer " + path);
+  if (text.isOk() == false) return err<string[]>("no se puede leer " + path);
   const baseDir: string = dirname(path);
   const paths: string[] = [];
   for (const rawLine of text.value().split("\n")) {
@@ -211,14 +244,8 @@ export function loadConfig(path: string, extra: string): Result<boolean, string>
     } else if (command == "allow" || command == "ask" || command == "deny") {
       options = options + command + "=" + rest + "\n";
     } else {
-      return err<boolean>("orden desconocida en " + path + ": " + command);
+      return err<string[]>("orden desconocida en " + path + ": " + command);
     }
   }
-  options = options + extra;
-  for (const pluginPath of paths) {
-    const added = addPlugin(pluginPath, false, true);
-    if (added.isOk() == false) return err<boolean>(added.error());
-  }
-  if (missingModel(plugins)) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
-  return ok(true);
+  return ok(paths);
 }

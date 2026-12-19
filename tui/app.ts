@@ -7,16 +7,21 @@ import { Entrada } from "./componentes/entrada";
 import { Estado, Pie } from "./componentes/estado";
 import { abort, phase } from "./agent";
 import { cancelProcess } from "./proc";
+import { stopWorkers } from "./workers";
+import { ask } from "./actions";
+import { pluginKeys } from "./registry";
 import { scroll, expanded } from "./ui";
 
 export function App(): View {
   const [width, height] = useTerminalSize();
   const page: number = Math.max(1, height - 8);
-  useUnmount(() => { cancelProcess(); });
+  useUnmount(() => { cancelProcess(); stopWorkers(); });
   useKey("ctrl+o", () => { expanded.set(!expanded.peek()); });
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
-  useKey("escape", () => { abort(); });
+  // Primero, lo que tenga entre manos un plugin.
+  useKey("escape", () => { if (ask("key:escape", "") == false) abort(); });
+  for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
 
   return Marco({ width: width, height: height, scroll: scroll.get() },
     component("conversacion", Conversacion),

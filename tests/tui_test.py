@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "permissions", "skills", "attach"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "permissions", "skills", "attach", "voice"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -510,6 +510,96 @@ conf = os.path.join(home, "test.conf")
 pid, fd, s = start("--model", "estrecho"); wait(fd, s, "herramientas:")
 send(fd, "haz un largo-trabajo con gordo.txt\r")
 check("si la API dice que no cabe, compacta y repite", wait(fd, s, "trabajo terminado", 25) and any("Resumen de la conversaci" in l and '"estrecho"' in l for l in open(log)), s); close(pid, fd)
+
+# Dictado: grabadora, whisper y botón de mentira; todo lo demás, de verdad.
+import array, math, wave
+bin_ = os.path.join(home, "voz-bin"); os.makedirs(bin_); voice = os.path.join(home, ".pro-agent/voice"); os.makedirs(voice, exist_ok=True)
+def program(name, text):
+    with open(os.path.join(bin_, name), "w") as f: f.write(text)
+    os.chmod(os.path.join(bin_, name), 0o755)
+# Va escribiendo a tiempo real: ruido bajo, un segundo de "voz" y ruido bajo otra vez.
+program("parecord", "#!" + sys.executable + """ -I
+import array, math, os, random, sys, time
+out = open(sys.argv[-1], "wb", buffering=0); mode = open(os.environ["HOME"] + "/modo").read(); t = 0
+if mode == "roto": sys.exit("Connection refused")
+while True:
+    loud = mode != "callado" and 0.8 < t < (1.8 if mode == "habla" else 99)
+    out.write(array.array("h", [int(math.sin(i * 0.2) * 8000) if loud else random.randint(-30, 30) for i in range(1600)]).tobytes())
+    t += 0.1; time.sleep(0.1)
+""")
+program("whisper-cli", '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/whisper.args"; while [ "$1" != -f ]; do shift; done; cp "$2" "$HOME/oido.wav"; cat "$HOME/dicho"\n')
+program("paplay", '#!/bin/sh\necho "$1" >> "$HOME/pitidos"\n')
+def mode(how, said="\n Arregla la\n función ñ.\n"):
+    with open(home + "/modo", "w") as f: f.write(how)
+    with open(home + "/dicho", "w") as f: f.write(said)
+button_path = home + "/boton"; os.mkfifo(button_path)
+voice_conf = home + "/voz.conf"; shutil.copy(conf, voice_conf)
+with open(voice_conf, "a") as f: f.write("option voice_button %s\n" % button_path)
+venv = {"PATH": bin_ + ":" + os.environ["PATH"]}
+gone = lambda: not subprocess.run(["pgrep", "-f", bin_ + "/parecord"], capture_output=True, text=True).stdout
+def settle(test, seconds=5):
+    end = time.time() + seconds
+    while time.time() < end and not test(): time.sleep(0.1)
+    return test()
+plain_conf = conf; conf = voice_conf; mode("habla")
+pid, fd, s = start(env=venv); check("avisa de que el dictado está sin instalar", wait(fd, s, "voz: sin instalar"), s)
+send(fd, "/voice\r"); check("/voice dice lo que falta", wait(fd, s, "✗ modelo large-v3-turbo-q5_0") and "✓ grabadora: parecord" in s.text(), s)
+send(fd, "\x12"); check("sin instalar, ctrl+r lo explica", wait(fd, s, "para dictar falta algo"), s)
+program("curl", '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done; echo falso > "$2"\n')
+send(fd, "/voice install small-q5_1\r"); check("no acepta un modelo que no es el esperado", wait(fd, s, "el modelo no se descargó bien") and not [f for f in os.listdir(voice) if f.startswith("ggml")], s)
+send(fd, "/voice install otro\r"); check("ni uno desconocido", wait(fd, s, "modelos: large-v3"), s)
+os.remove(bin_ + "/curl"); open(voice + "/ggml-large-v3-turbo-q5_0.bin", "w").close()
+send(fd, "mira: "); send(fd, "\x12")
+check("escucha y lo enseña", wait(fd, s, "♪ escuchando") and "│ ♪ " in s.text(), s)
+check("transcribe al callar y lo escribe sin enviarlo", wait(fd, s, "mira: Arregla la función ñ.") and "eco:" not in s.text(), s)
+w = wave.open(home + "/oido.wav"); heard = array.array("h", w.readframes(w.getnframes()))
+check("whisper recibe un WAV de 16 kHz con la voz", (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2) and len(heard) > 16000 and max(heard) > 7900)
+args_ = open(home + "/whisper.args").read().split("\n")
+check("en español y con el modelo elegido", args_[args_.index("-l") + 1] == "es" and args_[args_.index("-m") + 1].endswith("ggml-large-v3-turbo-q5_0.bin"))
+tone = wave.open(voice + "/pitido-inicio.wav"); samples = array.array("h", tone.readframes(tone.getnframes()))
+check("pita al empezar y al acabar", len(open(home + "/pitidos").read().split()) == 2 and len(samples) == 1920 and 5000 < max(samples) < 6100 and -6100 < min(samples) < -5000)
+check("no queda grabando ni guarda el audio", settle(gone) and not [f for f in os.listdir(voice) if f.startswith("grabando")])
+send(fd, "\x15"); mode("sigue")
+send(fd, "\x12"); wait(fd, s, "escuchando"); time.sleep(2); send(fd, "\x12")
+check("ctrl+r otra vez termina sin esperar al silencio", wait(fd, s, "› Arregla la función ñ."), s)
+send(fd, "\x15"); send(fd, "\x12"); wait(fd, s, "escuchando"); time.sleep(0.5); send(fd, "\x1b")
+check("esc lo cancela", wait(fd, s, "dictado cancelado") and settle(gone) and "♪" not in s.text(), s)
+mode("habla", " [Música]\n"); send(fd, "\x12")
+check("no escribe los [ruidos] de whisper", wait(fd, s, "no se ha entendido nada"), s)
+mode("roto"); send(fd, "\x12")
+check("explica por qué no hay micrófono", wait(fd, s, "no llega audio del micrófono: Connection refused"), s)
+mode("callado"); send(fd, "\x12")
+check("si no se dice nada, lo deja", wait(fd, s, "no te he oído", 15), s)
+
+# El botón: lo que escribe el núcleo en /dev/input/eventN.
+def press(code, value=1):
+    for v in ([1, 0] if value else [0]): os.write(button, struct.pack("qqHHi", 0, 0, 1, code, v) + struct.pack("qqHHi", 0, 0, 0, 0, 0))
+def plug():
+    for _ in range(100):   # sin dejar de leer la pantalla, o el agente se queda parado escribiéndola
+        wait(fd, s, "\0", 0.1)
+        try: return os.open(button_path, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError: pass
+    raise SystemExit("nadie lee el botón\n" + s.text())
+button = plug()
+check("reconoce el botón", "botón de los cascos listo" in s.text(), s)
+mode("habla"); press(115); time.sleep(0.5); check("el volumen no es el botón", gone())
+press(200); press(201)
+check("el botón empieza a escuchar, y play+pausa cuenta una vez", wait(fd, s, "♪ escuchando"), s)
+check("lo dictado con el botón se envía", wait(fd, s, "eco: Arregla la función ñ."), s); idle()
+mode("sigue"); press(200); wait(fd, s, "escuchando"); time.sleep(1.5); press(201)
+check("y el botón también termina", settle(gone, 6) and wait(fd, s, "eco: Arregla"), s); idle()
+press(200); wait(fd, s, "escuchando"); send(fd, "/plugin unload voice\r")
+check("al quitar el plugin, deja de grabar", settle(gone), s)
+send(fd, "/plugin load " + here + "/build/libvoice.so\r"); wait(fd, s, "voice: cargado")
+os.close(button); time.sleep(0.5); button = plug()
+press(200); check("y al ponerlo en marcha vuelve el botón", wait(fd, s, "♪ escuchando"), s)
+os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); os.close(fd)
+reading = lambda: subprocess.run(["pgrep", "-f", "boton.lock"], capture_output=True, text=True).stdout
+check("si matan al agente, nadie sigue grabando ni con el botón", settle(lambda: gone() and not reading()))
+os.close(button)
+program("evtest", '#!/bin/sh\n[ "$1" = --grab ] || exit 1\necho "  Event type 1 (EV_KEY)"; echo "Event: time 1.5, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 1"; echo "Event: time 1.6, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 0"; exec sleep 60\n')
+pid, fd, s = start(env=venv); check("con evtest, el botón es solo suyo", wait(fd, s, "♪ escuchando"), s); close(pid, fd); settle(gone)
+conf = plain_conf
 
 # Modo -p.
 def run(*args, stdin="", env=None, where=None):
