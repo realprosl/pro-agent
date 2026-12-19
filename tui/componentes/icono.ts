@@ -2,10 +2,11 @@
 // una columna (no emojis), para que no descuadren el recuadro.
 import { View, component, theme, Row, Text } from "easy-tui/tui";
 import { phase, pendingCall } from "../agent";
-import { draft } from "../ui";
+import { draft, activity } from "../ui";
 
 // Estado a partir de la fase del agente, la herramienta pendiente y lo escrito.
 function iconState(): string {
+  if (activity.get().length > 0 && phase.get() != "confirm") return "audio";
   if (draft.get().startsWith("/")) return "comando";
   const now: string = phase.get();
   if (now == "command") return "comando";
@@ -13,7 +14,6 @@ function iconState(): string {
   return now == "model" || now == "wait" ? "pensando" : "prompt";
 }
 
-// "audio" está previsto, pero el agente aún no tiene entrada de voz.
 export function Icono(state: string): View {
   const t = theme();
   if (state == "comando") return Text("»", { color: t.accent, bold: true });

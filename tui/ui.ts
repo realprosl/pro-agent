@@ -9,6 +9,8 @@ export const draft = signal<string>("");
 export const above = signal<string[]>(noLines);
 /** Líneas desplazadas por encima del final de la conversación. */
 export const scroll = signal<number>(0);
+/** Lo que está haciendo un plugin por su cuenta ("" si nada). */
+export const activity = signal<string>("");
 /** Salida completa de las herramientas. */
 export const expanded = signal<boolean>(false);
 

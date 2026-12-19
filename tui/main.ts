@@ -11,7 +11,8 @@ import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./ui";
-import { loadConfig, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
+import { bootPlugins } from "./actions";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
 import { setUnattended } from "./agent";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
@@ -39,6 +40,7 @@ let headless: boolean = false;
 let asJson: boolean = false;
 let model: string = "";
 let rules: string = "";
+let worker: string[] = [];
 const usage: string = `uso: pro-agent [opciones]
        pro-agent -p "petición" [opciones]     responde y sale; con "-" la lee de la entrada
 
@@ -56,6 +58,7 @@ for (let i = 1; i < argumentCount(); i++) {
   else if (arg == "--json") asJson = true;
   else if (arg == "--no-session") stopSaving();
   else if ((arg == "-p" || arg == "--print") && i + 1 < argumentCount()) { i++; headless = true; prompt = argument(i); }
+  else if (arg == "--worker" && i + 3 < argumentCount()) { worker = [argument(i + 1), argument(i + 2), argument(i + 3)]; i = i + 3; }   // interno: ver actions.ts
   else if (arg == "--model" && i + 1 < argumentCount()) { i++; model = argument(i); }
   else if (arg == "--allow" && i + 1 < argumentCount()) { i++; rules = rules + "allow=" + argument(i) + "\n"; }
   else if (arg == "--config" && i + 1 < argumentCount()) { i++; configPath = argument(i); }
@@ -69,12 +72,17 @@ for (let i = 1; i < argumentCount(); i++) {
 if (configPath.length == 0) configPath = shell("p=$(command -v \"$1\") && d=$(dirname \"$(realpath \"$p\")\") && echo \"$d/../tui.conf\"", argument(0));
 const absolute: string = shell("realpath \"$1\"", configPath);
 if (absolute.length == 0) fail("no existe la configuración " + configPath);
+if (worker.length > 0) {
+  const done = runWorker(absolute, rules, worker[0], worker[1], worker[2]);
+  if (done.isOk() == false) fail(done.error());
+  exitProcess(0);
+}
 const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
 selectModel(model);
 if (yes) { allowAll(); setUnattended(); }
 if (headless == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o -p \"petición\")");
-setSelf(shell("realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
+setSelf(shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
 cleanOutputs();
 
 const cwd: string = shell("pwd -P", "");
@@ -105,5 +113,7 @@ else {
   const ours: Theme = darkTheme;
   ours.subtle = Color.SLATE_500;
   setTheme(ours);
+  const all: string[] = [];
+  bootPlugins(all);
   mount(App);
 }

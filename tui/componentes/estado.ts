@@ -1,7 +1,7 @@
 // La línea de estado (qué está haciendo) y el pie.
 import { View, component, theme, useTerminalSize, Row, Spread, Spinner, Text, Empty } from "easy-tui/tui";
 import { phase, pendingCall, queue, retryNote, summarizing } from "../agent";
-import { scroll } from "../ui";
+import { scroll, activity } from "../ui";
 import { Tokens, Suscripcion } from "./uso";
 
 function Actividad(): View {
@@ -13,10 +13,17 @@ function Actividad(): View {
   return Row({}, Spinner({}), Text(`${doing} · esc cancela${queued}`, { color: theme().primary }));
 }
 
+// Lo que hace un plugin por su cuenta, como escuchar.
+function Segundo(): View {
+  const text: string = activity.get();
+  return text.length == 0 ? Empty() : Text(`${phase.get() == "idle" ? "" : "   "}♪ ${text}`, { color: theme().accent });
+}
+
 export function Estado(): View {
   return Row({ gap: 0 },
     Text(""),   // ocupa su línea aunque no haya nada que decir
     Actividad(),
+    Segundo(),
     Text(scroll.get() > 0 ? "  ↑ desplazado (pgdn baja)" : "", { color: theme().primary }));
 }
 

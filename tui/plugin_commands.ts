@@ -6,6 +6,7 @@ import { record } from "../common";
 import { addEntry } from "./state";
 import { runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
+import { bootPlugins } from "./actions";
 import { refreshSystem } from "./system";
 import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, modelName } from "./registry";
 
@@ -19,6 +20,7 @@ function changed(result: Result<string, string>, what: string): void {
   if (result.isOk() == false) { addEntry("error", result.error()); return; }
   refreshSystem();
   addEntry("info", `${result.value()}: ${what}`);
+  bootPlugins([result.value()]);
 }
 
 export function pluginCommand(text: string): void {

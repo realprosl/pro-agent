@@ -9,6 +9,9 @@ let program: string = "";
 let config: string = "";
 export function setSelf(path: string, configPath: string): void { program = path; config = configPath; }
 
+// El propio pro-agent con su configuración.
+export function subagentProgram(): string[] { return [program, "--config", config]; }
+
 // Para ejecutarlo con env; la petición va por la entrada.
 export function subagentArgs(): string[] {
   return ["PRO_AGENT_CHILD=1", program, "--config", config, "--model", modelName.peek(), "--no-session", "--json", "-p", "-"];
