@@ -63,7 +63,12 @@ def wait(fd, screen, needle, seconds=10):
         if r:
             try: screen.feed(os.read(fd, 65536))
             except OSError: break
-        if needle in screen.text(): return True
+        if needle in screen.text():
+            # El repintado puede llegar en varios trozos: se lee hasta que pare.
+            while time.time() < end and select.select([fd], [], [], 0.03)[0]:
+                try: screen.feed(os.read(fd, 65536))
+                except OSError: break
+            return True
     return needle in screen.text()
 
 def send(fd, s): os.write(fd, s.encode()); time.sleep(0.15)
