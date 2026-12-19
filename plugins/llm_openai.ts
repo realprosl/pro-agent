@@ -5,8 +5,12 @@
 //   llm:request  transcripción -> configuración de curl (-K -)
 //                roles: system, user, assistant, call ("id\nnombre\njson"),
 //                       reasoning (antes de su assistant), tool ("id\nresultado"), tools (definiciones separadas por comas)
-//   llm:event    una línea de la respuesta -> registros text / reasoning / call / usage / done / error
+//   llm:event    una línea de la respuesta ("data: …", o "http: <estado> <retry-after>" al final)
+//                -> registros text / reasoning / call / usage / done / error,
+//                   status ("<estado> <segundos>"), finish (por qué terminó) y
+//                   retry (fallo pasajero del proveedor)
 //   llm:model    "" -> modelo actual; "<nombre>" lo cambia
+//   llm:secrets  "" -> variables de entorno con claves, separadas por comas (bash no las ve)
 //
 // Opciones: llm_model (obligatoria), llm_base_url, llm_key_env (variable con la
 // clave, DEEPSEEK_API_KEY por defecto; "none" para servidores sin clave),
@@ -28,8 +32,10 @@ let model: string = "";
 let baseUrl: string = "https://api.deepseek.com";
 let keyEnv: string = "DEEPSEEK_API_KEY";
 let thinking: string = "";
+// La variable del .conf, aunque manden las de OPENAI_*.
+let configKeyEnv: string = "";
 
-@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model\nllm: chat/completions en streaming"; }
+@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:secrets\nllm: chat/completions en streaming"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "llm_model", "");
@@ -37,6 +43,7 @@ let thinking: string = "";
   if (url.length > 0) baseUrl = url;
   const env: string = option(options, "llm_key_env", "");
   if (env.length > 0) keyEnv = env;
+  configKeyEnv = keyEnv;
   thinking = option(options, "llm_thinking", "");
   const envUrl: string = process.env["OPENAI_BASE_URL"] ?? "";
   if (envUrl.length > 0) {
@@ -121,6 +128,7 @@ function request(payload: string): Result<string> {
   config = config + "url = " + curlString(baseUrl + "/chat/completions") + "\n";
   if (key.length > 0) config = config + "header = " + curlString("Authorization: Bearer " + key) + "\n";
   config = config + "header = \"Content-Type: application/json\"\n";
+  config = config + "write-out = " + curlString("\nhttp: %{http_code} %header{retry-after}\n") + "\n";
   config = config + "data-binary = " + curlString(body) + "\n";
   return ok(config);
 }
@@ -128,7 +136,22 @@ function request(payload: string): Result<string> {
 function textOf(value: constRef<JsonValue>): string { return jsonIsString(value) ? jsonAsString(value) : ""; }
 function intOf(value: constRef<JsonValue>): number { return jsonIsNumber(value) ? jsonAsNumber(value) : 0; }
 
+// Segundos de un Retry-After; 0 si falta o es una fecha.
+function seconds(text: string): number {
+  let value: number = 0;
+  for (let i = 0; i < text.length; i++) {
+    const digit: number = text.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return 0;
+    value = value * 10 + digit;
+  }
+  return value;
+}
+
 function event(line: string): Result<string> {
+  if (line.startsWith("http:")) {
+    const parts: string[] = line.substring(5).trim().split(" ");
+    return ok(record("status", numberToString(seconds(parts[0])) + " " + numberToString(parts.length > 1 ? seconds(parts[1]) : 0)));
+  }
   if (line.startsWith("data:") == false) return ok("");
   const data: string = line.substring(5).trim();
   if (data == "[DONE]") return ok(record("done", ""));
@@ -141,7 +164,12 @@ function event(line: string): Result<string> {
   if (jsonIsObject(failure)) return ok(record("error", textOf(jsonObjectGet(failure, "message"))));
   const choices: JsonValue = jsonObjectGet(root, "choices");
   if (jsonIsArray(choices) && jsonArrayLength(choices) > 0) {
-    const delta: JsonValue = jsonObjectGet(jsonArrayGet(choices, 0), "delta");
+    const choice: JsonValue = jsonArrayGet(choices, 0);
+    const reason: string = textOf(jsonObjectGet(choice, "finish_reason"));
+    // DeepSeek corta así la respuesta cuando se queda sin recursos.
+    if (reason == "insufficient_system_resource") out = out + record("retry", "");
+    else if (reason.length > 0) out = out + record("finish", reason);
+    const delta: JsonValue = jsonObjectGet(choice, "delta");
     if (jsonIsObject(delta)) {
       const thought: string = textOf(jsonObjectGet(delta, "reasoning_content"));
       if (thought.length > 0) out = out + record("reasoning", thought);
@@ -177,5 +205,6 @@ function event(line: string): Result<string> {
     if (payload.length > 0) model = payload;
     return ok(model);
   }
+  if (service == "llm:secrets") return ok(configKeyEnv == "none" ? "OPENAI_API_KEY" : configKeyEnv + ",OPENAI_API_KEY");
   return err<string>("servicio desconocido: " + service);
 }

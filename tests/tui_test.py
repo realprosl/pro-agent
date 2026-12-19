@@ -132,6 +132,7 @@ pid, fd, s = start(key="mala")
 wait(fd, s, "herramientas:")
 send(fd, "hola\r")
 check("error de la API visible", wait(fd, s, "bad key"), s)
+check("un 401 no se reintenta", "reintento" not in s.text(), s)
 send(fd, "\x03"); os.waitpid(pid, 0)
 
 url = "http://127.0.0.1:%s/" % open(server_port).read()
@@ -148,6 +149,91 @@ wait(fd, s, "herramientas:")
 send(fd, "hola\r")
 check("no manda la clave de DeepSeek a otra URL", wait(fd, s, "bad key"), s)
 send(fd, "\x03"); os.waitpid(pid, 0)
+
+# Robustez: cada caso reproduce un fallo que cortaba o estropeaba la sesión.
+def requests(user):
+    """Las peticiones cuyo último mensaje del usuario es `user`."""
+    out = []
+    for line in open(log):
+        messages = json.loads(line)["messages"]
+        if [m["content"] for m in messages if m["role"] == "user"][-1:] == [user]: out.append(messages)
+    return out
+def results(user):
+    sent = requests(user)
+    return ["", ""] + [m["content"] for m in (sent[-1] if sent else []) if m["role"] == "tool"]
+def valid(text):
+    try: json.loads(text); return True
+    except ValueError: return False
+def close(pid, fd):
+    """Sale con ctrl+c; si no responde, lo mata para que la prueba no se quede colgada."""
+    send(fd, "\x03")
+    for _ in range(50):
+        if os.waitpid(pid, os.WNOHANG)[0]: return
+        time.sleep(0.1)
+    check("sale con ctrl+c", False)
+    os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0)
+
+with open(os.path.join(work, "min.js"), "w") as f: f.write("cabecera\n" + "ñ" * 30000 + "\nfin-del-fichero")
+with open(os.path.join(work, "corto.txt"), "w") as f: f.write("texto-corto")
+pid, fd, s = start()
+wait(fd, s, "herramientas:")
+send(fd, "minificado\r")
+check("lee un fichero con una línea enorme", wait(fd, s, "leído"), s)
+first, middle, end = results("minificado")[-3:] if len(results("minificado")) >= 5 else ("", "", "")
+check("recorta la línea enorme y pasa a la siguiente", "cabecera" in first and "línea 2 recortada" in middle and "fin-del-fichero" in end)
+check("lo leído llega entero, sin perder el principio", middle.startswith("ñ"))
+
+send(fd, "binario\r")
+wait(fd, s, "¿Permitir bash?"); send(fd, "y")
+check("la salida binaria o recortada no rompe la sesión", wait(fd, s, "bytes bien"), s)
+
+send(fd, "clave\r")
+wait(fd, s, "¿Permitir bash?"); send(fd, "y")
+check("bash no ve la clave de la API", wait(fd, s, "vista") and "clave=[] casa=[/" in results("clave")[-1], s)
+
+send(fd, "satura\r")
+check("avisa de que reintenta", wait(fd, s, "reintento"), s)
+check("reintenta cuando el servidor está saturado", wait(fd, s, "eco: satura", 15), s)
+send(fd, "corte\r")
+check("reintenta una respuesta que se cae a medias", wait(fd, s, "eco: corte", 15), s)
+check("no deja en pantalla el intento cortado", "primer-intento" not in s.text(), s)
+
+send(fd, "caida\r")
+wait(fd, s, "reintento")
+send(fd, "no me pierdas\r")
+wait(fd, s, "1 en cola")
+check("tras varios intentos enseña el error", wait(fd, s, "error: ", 20) and "servidor saturado" in s.text(), s)
+check("un error no borra lo que estaba en cola", wait(fd, s, "│ no me pierdas"), s)
+send(fd, "\x15")
+send(fd, "caida\r")
+wait(fd, s, "reintento")
+before = len(requests("caida"))
+send(fd, "\x1b"); wait(fd, s, "cancelado"); time.sleep(1.5)
+check("esc cancela la espera de un reintento", len(requests("caida")) == before, s)
+
+send(fd, "limite\r")
+check("avisa de una respuesta cortada por tokens", wait(fd, s, "límite de tokens"), s)
+send(fd, "limite-orden\r")
+check("no pregunta por una llamada a medias", wait(fd, s, "enterado") and not os.path.exists(os.path.join(work, "cortado.txt")), s)
+done = results("limite-orden")
+check("ejecuta las completas y devuelve el error de la cortada", "texto-corto" in done[-2] and "incompleta" in done[-1])
+calls = [c for m in requests("limite-orden")[-1] for c in m.get("tool_calls", [])]
+check("no reenvía argumentos con JSON a medias", all(valid(c["function"]["arguments"]) for c in calls))
+send(fd, "resumen largo\r")
+wait(fd, s, "eco: resumen largo"); time.sleep(1.0)
+send(fd, "/compact\r")
+check("no compacta con un resumen cortado", wait(fd, s, "el resumen se cortó") and "eco: resumen largo" in s.text(), s)
+close(pid, fd)
+
+# Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
+folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))
+bad = b"hola \xff\xb1 fin"
+with open(os.path.join(folder, "9999999999999.log"), "wb") as f: f.write(b"user %d\n%s\n" % (len(bad), bad))
+pid, fd, s = start("--continue")
+wait(fd, s, "sesión recuperada")
+send(fd, "sanada\r")
+check("recupera una sesión con bytes no válidos", wait(fd, s, "eco: sanada"), s)
+close(pid, fd)
 
 server.kill(); shutil.rmtree(work); shutil.rmtree(home)
 print("todo bien" if not failures else "%d fallo(s)" % failures)

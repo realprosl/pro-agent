@@ -38,12 +38,15 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
   ```
 
   Sin `OPENAI_BASE_URL` se usa lo de `tui.conf` (DeepSeek).
+- Si el proveedor está saturado o se cae la conexión, reintenta hasta 4 veces (respeta `Retry-After`;
+  `esc` cancela la espera). Si al final falla, lo que estaba en cola vuelve a la entrada.
 - Se configura en `tui.conf` (modelo, URL, variable de la clave, qué herramientas piden permiso).
   Vale cualquier API compatible con `/chat/completions` con `tools`. `--yes` no pregunta nada.
 - Lee `AGENTS.md` de la carpeta de trabajo.
 - Las sesiones se guardan en `~/.pro-agent/sessions/`. **Contienen lo que el agente leyó y ejecutó.**
 - `read`, `write` y `edit` no salen de la carpeta de trabajo. `bash` **no está aislado**: tiene tus
-  permisos, por eso pregunta antes.
+  permisos, por eso pregunta antes. No recibe en su entorno las claves del modelo (`option share_key on`
+  se las deja), pero eso evita descuidos, no un ataque: sigue pudiendo leer otros procesos tuyos.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
@@ -67,7 +70,8 @@ Un fichero `.ts` en `plugins/` que exporta con `@dlexport`:
 
 - `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
   `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
-- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`).
+- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`). Si ofrece
+  `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
 
 ## Límites y seguridad
 

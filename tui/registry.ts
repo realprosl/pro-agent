@@ -11,6 +11,7 @@ let schemas: string[] = [];
 let maxSteps: number = 50;
 let systemText: string = "Eres pro-agent, un agente de programación que trabaja en la terminal del usuario. Usa las herramientas para leer antes de cambiar, haz cambios pequeños y comprueba el resultado. Responde breve.";
 let confirmList: string = "write,edit,bash";
+let shareKey: boolean = false;
 
 function findService(service: string): number {
   for (let i = 0; i < names.length; i++) { if (names[i] == service) return handles[i]; }
@@ -37,6 +38,14 @@ export function callService(service: string, payload: string): Result<string, st
   const handle: number = findService(service);
   if (handle < 0) return err<string>("ningún plugin ofrece " + service);
   return callPlugin(handle, service, payload);
+}
+
+// Variables de entorno que no deben ver las órdenes (las claves del modelo).
+export function hiddenVariables(): string[] {
+  if (shareKey || hasService("llm:secrets") == false) return [];
+  const found = callService("llm:secrets", "");
+  if (found.isOk() == false) return [];
+  return found.value().split(",").filter((name: string): boolean => name.length > 0);
 }
 
 /** El modelo en uso, para el pie. */
@@ -71,6 +80,7 @@ export function loadConfig(path: string): Result<boolean, string> {
       if (key == "max_steps") maxSteps = parseInt(value);
       else if (key == "system") systemText = value;
       else if (key == "confirm") confirmList = value == "none" ? "" : value;
+      else if (key == "share_key") shareKey = value == "on";
       options = options + key + "=" + value + "\n";
     } else {
       return err<boolean>("orden desconocida en " + path + ": " + command);

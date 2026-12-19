@@ -38,3 +38,53 @@ export function parseTranscript(text: string): Result<Transcript> {
 export function record(role: string, content: string): string {
   return role + " " + numberToString(content.length) + "\n" + content + "\n";
 }
+
+function isContinuation(text: constRef<string>, at: number): boolean {
+  const byte: number = text.charCodeAt(at);
+  return byte >= 128 && byte < 192;
+}
+
+// Primera posición desde `at` donde empieza un carácter: para cortar texto por
+// bytes sin partir uno UTF-8.
+export function charStart(text: constRef<string>, at: number): number {
+  let pos: number = at;
+  while (pos < text.length && isContinuation(text, pos)) pos = pos + 1;
+  return pos;
+}
+
+// Bytes del carácter UTF-8 que empieza en `at`, o 0 si no es válido.
+function charLength(text: constRef<string>, at: number): number {
+  const first: number = text.charCodeAt(at);
+  if (first < 128) return 1;
+  let size: number = 0;
+  if (first >= 194 && first < 224) size = 2;
+  else if (first >= 224 && first < 240) size = 3;
+  else if (first >= 240 && first < 245) size = 4;
+  if (size == 0 || at + size > text.length) return 0;
+  for (let i = 1; i < size; i++) { if (isContinuation(text, at + i) == false) return 0; }
+  // Formas demasiado largas, sustitutos UTF-16 y valores fuera de Unicode.
+  const second: number = text.charCodeAt(at + 1);
+  if (first == 224 && second < 160) return 0;
+  if (first == 237 && second >= 160) return 0;
+  if (first == 240 && second < 144) return 0;
+  if (first == 244 && second >= 144) return 0;
+  return size;
+}
+
+// `text` con los bytes que no son UTF-8 cambiados por "�". La API rechaza la
+// conversación entera si lleva uno solo.
+export function cleanUtf8(text: string): string {
+  const parts: string[] = [];
+  let from: number = 0;
+  let pos: number = 0;
+  while (pos < text.length) {
+    const size: number = charLength(text, pos);
+    if (size > 0) { pos = pos + size; continue; }
+    parts.push(text.substring(from, pos) + "�");
+    pos = pos + 1;
+    from = pos;
+  }
+  if (parts.length == 0) return text;
+  parts.push(text.substring(from));
+  return parts.join("");
+}
