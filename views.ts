@@ -3,7 +3,7 @@
 //   title    lo principal            command  una orden ("$ …")
 //   add/del  líneas de un diff       plain    texto normal        dim  secundario
 import JSON from "estatic:json";
-import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber, jsonIsObject } from "estatic:json";
+import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber, jsonIsObject, jsonIsBool, jsonAsBool } from "estatic:json";
 import { record } from "./common";
 
 export function line(kind: string, text: string): string { return record(kind, text); }
@@ -19,5 +19,6 @@ export function field(args: string, name: string): string {
   if (jsonIsObject(root) == false) return "";
   const value: JsonValue = jsonObjectGet(root, name);
   if (jsonIsString(value)) return jsonAsString(value);
+  if (jsonIsBool(value)) return jsonAsBool(value) ? "true" : "false";
   return jsonIsNumber(value) ? numberToString(jsonAsNumber(value)) : "";
 }

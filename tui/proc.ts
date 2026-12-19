@@ -11,10 +11,14 @@ let expired: boolean = false;
 let output: (chunk: string) => void = (chunk: string): void => {};
 let finished: (code: number, errors: string, timedOut: boolean) => void = (code: number, errors: string, timedOut: boolean): void => {};
 let exitCode: number = 0;
+// Con su propio grupo se puede matar a un proceso con sus hijos. En modo -p se quedan en
+// el del agente, para que ctrl+c (o quien lo lanzó) los pare también a ellos.
+let ownGroup: boolean = true;
+export function shareGroup(): void { ownGroup = false; }
 
 function signal(target: string): void {
   if (target.length == 0) return;
-  spawnSync("/bin/sh", ["-c", "kill -KILL -$1 2>/dev/null || kill -KILL $1 2>/dev/null", "sh", target]);
+  spawnSync("/bin/sh", ["-c", ownGroup ? "kill -KILL -$1 2>/dev/null || kill -KILL $1 2>/dev/null" : "pkill -KILL -P $1 2>/dev/null; kill -KILL $1 2>/dev/null", "sh", target]);
 }
 
 function complete(mine: number): void {
@@ -36,7 +40,7 @@ export function runProcess(program: string, args: string[], input: string, secon
   deadline = Date.now() + seconds * 1000;
   output = onOutput;
   finished = onDone;
-  const argv: string[] = ["-c", "echo $$ >&2; if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; fi; exec \"$@\"", "sh", program];
+  const argv: string[] = ["-c", "echo $$ >&2; if " + (ownGroup ? "" : "false && ") + "command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; fi; exec \"$@\"", "sh", program];
   for (const arg of args) argv.push(arg);
   const child = child_process.spawn("/bin/sh", argv);
   child.stdout.on("data", (chunk: string) => {

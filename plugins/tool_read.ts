@@ -1,10 +1,11 @@
 // Herramienta "read": lee un fichero (con offset/limit) o lista una carpeta.
-// Argumento: JSON {"path", "offset"?, "limit"?}. Solo dentro de tool_root.
+// Argumento: JSON {"path", "offset"?, "limit"?}. Solo dentro de tool_root (y las
+// salidas largas que guarda el núcleo).
 import { readFileSync, readdirSync, statSync } from "estatic:fs";
 import JSON from "estatic:json";
 import { line, field } from "../views";
 import { option, page } from "../common";
-import { realPath, resolveInside } from "../paths";
+import { realPath, resolveReadable } from "../paths";
 
 class Args { path: string; offset: number | undefined; limit: number | undefined;
   constructor() { this.path = ""; this.offset = undefined; this.limit = undefined; } }
@@ -28,7 +29,7 @@ const maxFile: number = 4194304;
   const parsed = JSON.parse<Args>(payload);
   if (parsed.isOk() == false) return err<string>("argumentos no válidos: " + payload);
   const args: Args = parsed.value();
-  const resolved = resolveInside(root, args.path);
+  const resolved = resolveReadable(root, args.path);
   if (resolved.isOk() == false) return err<string>(resolved.error());
   const real: string = resolved.value();
   const info = statSync(real);

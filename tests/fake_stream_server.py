@@ -22,6 +22,21 @@ def call(index, ident, name, args):
 
 def finish(reason): return [{"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}]
 
+def problem(messages):
+    """Lo que rechazaría una API real: llamadas sin respuesta o respuestas sin llamada."""
+    waiting = []
+    for m in messages:
+        if m["role"] == "tool":
+            if m["tool_call_id"] not in waiting: return "respuesta sin su llamada"
+            waiting.remove(m["tool_call_id"]); continue
+        if waiting: return "llamada sin respuesta"
+        waiting = [c["id"] for c in m.get("tool_calls", [])]
+        for c in m.get("tool_calls", []):
+            try: json.loads(c["function"]["arguments"])
+            except ValueError: return "argumentos que no son JSON"
+    return "llamada sin respuesta" if waiting else ""
+
+rounds = {}
 seen = {}   # cuántas veces ha llegado cada petición de las que fallan
 
 class Handler(BaseHTTPRequestHandler):
@@ -39,6 +54,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(401); self.end_headers()
             self.wfile.write(b'{"error":{"message":"bad key"}}'); return
         messages = request["messages"]
+        if problem(messages):
+            self.send_response(400); self.end_headers()
+            self.wfile.write(json.dumps({"error": {"message": problem(messages)}}).encode()); return
+        if request["model"] == "estrecho" and len(raw) > 30000:
+            self.send_response(400); self.end_headers()
+            self.wfile.write(b'{"error":{"message":"This model\'s maximum context length is 10000 tokens"}}'); return
         # Como DeepSeek: con herramientas, cada turno propio vuelve con su razonamiento.
         if "tools" in request and any(m["role"] == "assistant" and not m.get("reasoning_content") and m.get("tool_calls")
                                       for m in messages):
@@ -64,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             for event in text("primer-intento"): self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
             return
         if "Resume esta" in last_user:
-            events = text("RESUMEN: se crearon ficheros.")
+            events = text("RESUMEN: se crearon ficheros.") if request["model"] != "mudo" else []
             if any(m["content"] == "resumen largo" for m in messages): events += finish("length")
         elif last_user == "crea":
             done = [m for m in messages if m["role"] == "tool"]
@@ -79,6 +100,14 @@ class Handler(BaseHTTPRequestHandler):
             events = call(0, "s1", "bash", {"command": "sleep 30 & sleep 30; echo tarde"}) if last["role"] == "user" else text("fin")
         elif last_user == "fuera":
             events = call(0, "f1", "read", {"path": "../../etc/passwd"}) if last["role"] == "user" else text("no se pudo")
+        elif last_user.startswith("guion "):   # llamadas escritas en el propio mensaje
+            steps = json.loads(last_user[6:].split(" :: ")[0])
+            at = len([m for m in messages[max(i for i, m in enumerate(messages) if m["role"] == "user"):] if m["role"] == "tool"])
+            events = call(0, "g%d" % at, *steps[at]) if at < len(steps) else text("guion acabado")
+        elif "largo-trabajo" in last_user:
+            rounds[request["model"]] = rounds.get(request["model"], 0) + 1
+            n = rounds[request["model"]]
+            events = call(0, "r%d" % n, "read", {"path": "gordo.txt", "offset": n}) if n <= 8 else text("trabajo terminado")
         elif last_user == "minificado":
             # Sigue leyendo donde dice el resultado, como haría el modelo.
             if last["role"] == "user": events = call(0, "m1", "read", {"path": "min.js"})
@@ -112,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         if last_user == "sub-claude":
             for k, v in {"5h-utilization": "0.018", "5h-reset": hours(2), "7d-utilization": "0.765", "7d-reset": hours(76)}.items(): self.send_header("anthropic-ratelimit-unified-" + k, v)
         self.end_headers()
-        for event in [chunk({"reasoning_content": "pienso "}), chunk({"reasoning_content": "un rato"})] + events + [chunk(usage={"prompt_tokens": 11, "completion_tokens": 2}), chunk(usage={"prompt_tokens": 11, "completion_tokens": 5})]:
+        for event in [chunk({"reasoning_content": "pienso "}), chunk({"reasoning_content": "un rato"})] + events + [chunk(usage={"prompt_tokens": 11, "completion_tokens": 2}), chunk(usage={"prompt_tokens": 11 if request["model"] not in ("lleno", "mudo") else len(raw) // 3, "completion_tokens": 5})]:
             self.wfile.write(("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode())
             self.wfile.flush()
             time.sleep(0.002)

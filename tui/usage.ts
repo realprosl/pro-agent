@@ -51,6 +51,13 @@ export function endRequest(): void {
   beginRequest();
 }
 
+// Lo que gastó un agente encargado: suma, pero no ocupa este contexto.
+export function addSpent(input: number, output: number): void {
+  const s: Spent = spent.peek();
+  spent.set({ context: s.context, input: s.input + input, output: s.output + output });
+  save();
+}
+
 // Tras compactar: el contexto empieza de nuevo, lo gastado no.
 export function emptyContext(): void {
   const s: Spent = spent.peek();

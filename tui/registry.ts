@@ -12,9 +12,10 @@ let plugins: Plugin[] = [];
 let schemas: string[] = [];
 let options: string = "";
 let maxSteps: number = 50;
-let systemText: string = "Eres pro-agent, un agente de programación que trabaja en la terminal del usuario. Usa las herramientas para leer antes de cambiar, haz cambios pequeños y comprueba el resultado. Responde breve.";
+let systemText: string = "Eres pro-agent, un agente de programación que trabaja en la terminal del usuario. Usa las herramientas para leer antes de cambiar, haz cambios pequeños y comprueba el resultado. Para buscar usa grep y glob, no bash. Responde breve.";
 let confirmList: string = "write,edit,bash";
 let shareKey: boolean = false;
+let compactPercent: number = 80;
 
 function findService(service: string): number {
   for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.handle; }
@@ -31,6 +32,18 @@ function servicesOf(prefix: string): string[] {
 }
 
 export function hasService(service: string): boolean { return findService(service) >= 0; }
+export function hookPlugins(event: string): number[] {
+  return plugins.filter((p: Plugin): boolean => p.services.includes("hook:" + event)).map((p: Plugin): number => p.handle);
+}
+export function callPluginHandle(handle: number, service: string, payload: string): Result<string, string> { return callPlugin(handle, service, payload); }
+
+// Tokens que admite el modelo; 0 si no se sabe.
+export function contextLimit(): number {
+  const limit = callService("llm:context", "");
+  return limit.isOk() ? parseInt(limit.value()) : 0;
+}
+// A qué porcentaje del contexto se compacta solo (0: nunca).
+export function compactAt(): number { return compactPercent; }
 export function stepLimit(): number { return maxSteps; }
 export function basePrompt(): string { return systemText; }
 export function toolDefinitions(): string { return schemas.join("\n"); }
@@ -130,7 +143,8 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   let placed: boolean = false;
   for (const plugin of plugins) {
     let clash: string = plugin.name == fresh.name ? "el nombre " + fresh.name : "";
-    for (const service of fresh.services) { if (plugin.services.includes(service)) clash = "el servicio " + service; }
+    // Los ganchos se encadenan: puede haber varios del mismo evento.
+    for (const service of fresh.services) { if (service.startsWith("hook:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
     if (clash.length == 0) { next.push(plugin); continue; }
     if (replace == false) {
       unloadPlugin(fresh.handle);
@@ -170,7 +184,8 @@ export function pluginList(): string {
 }
 
 // `path` debe ser absoluta: las rutas de los plugins son relativas a su carpeta.
-export function loadConfig(path: string): Result<boolean, string> {
+// `extra` son opciones de la línea de órdenes ("clave=valor\\n"), que se suman.
+export function loadConfig(path: string, extra: string): Result<boolean, string> {
   const text = readFileSync(path);
   if (text.isOk() == false) return err<boolean>("no se puede leer " + path);
   const baseDir: string = dirname(path);
@@ -190,12 +205,16 @@ export function loadConfig(path: string): Result<boolean, string> {
       if (key == "max_steps") maxSteps = parseInt(value);
       else if (key == "system") systemText = value;
       else if (key == "confirm") confirmList = value == "none" ? "" : value;
+      else if (key == "compact_at") compactPercent = parseInt(value);
       else if (key == "share_key") shareKey = value == "on";
       options = options + key + "=" + value + "\n";
+    } else if (command == "allow" || command == "ask" || command == "deny") {
+      options = options + command + "=" + rest + "\n";
     } else {
       return err<boolean>("orden desconocida en " + path + ": " + command);
     }
   }
+  options = options + extra;
   for (const pluginPath of paths) {
     const added = addPlugin(pluginPath, false, true);
     if (added.isOk() == false) return err<boolean>(added.error());

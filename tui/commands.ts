@@ -11,7 +11,7 @@ export function runCommand(line: string): void {
   const argument: string = space < 0 ? "" : line.substring(space + 1).trim();
   if (name == "/quit" || name == "/exit") { exit(); return; }
   if (name == "/help") {
-    addEntry("info", "/new  /compact  /model [nombre]  /tools  /plugin  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto");
+    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto");
     return;
   }
   if (name == "/tools") { addEntry("info", `herramientas: ${toolNames()}`); return; }
@@ -23,7 +23,7 @@ export function runCommand(line: string): void {
   if (phase.peek() != "idle") { addEntry("info", "espera a que termine (o pulsa esc)"); return; }
   if (name == "/new") { reset(); return; }
   if (name == "/clear") { clearScreen(); return; }
-  if (name == "/compact") { compact(); return; }
+  if (name == "/compact") { compact(argument); return; }
   if (name == "/plugin") { pluginCommand(argument); return; }
   if (hasCommand(name.substring(1))) { runPlugin(name.substring(1), argument); return; }
   addEntry("error", `orden desconocida: ${name} (/help)`);

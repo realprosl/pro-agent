@@ -59,7 +59,60 @@ export function transcript(): string {
   return parts.join("");
 }
 
+// Lo que ocupa la conversación, en bytes.
+export function historyBytes(): number {
+  let total: number = 0;
+  for (const content of contents) total = total + content.length;
+  return total;
+}
+
+// ¿Se puede cortar la conversación delante del registro `i`? Solo donde empieza un
+// turno: una llamada no puede separarse de su respuesta, ni un adjunto de su mensaje.
+function startsTurn(i: number): boolean {
+  const before: string = roles[i - 1];
+  if (roles[i] == "reasoning") return true;
+  if (roles[i] == "assistant") return before != "reasoning";
+  const file: boolean = before == "image" || before == "file";
+  return (roles[i] == "user" || roles[i] == "image" || roles[i] == "file") && file == false;
+}
+
+// Dónde cortar para conservar los últimos turnos que quepan en `bytes`: lo de antes se
+// resume. Si ni el último cabe, se conserva igual.
+export function splitPoint(bytes: number): number {
+  let size: number = 0;
+  let best: number = 0;
+  for (let i = roles.length - 1; i > 0; i--) {
+    size = size + contents[i].length;
+    if (size > bytes && best > 0) break;
+    if (startsTurn(i)) best = i;
+  }
+  return best;
+}
 export function historyLength(): number { return roles.length; }
+
+// Los registros anteriores a `end`. Con `light`, los resultados largos van recortados.
+export function transcriptUntil(end: number, light: boolean): string {
+  const parts: string[] = [];
+  for (let i = 0; i < end; i++) {
+    const cut: boolean = light && roles[i] == "tool" && contents[i].length > 600;
+    parts.push(record(roles[i], cut ? cleanUtf8(contents[i].substring(0, 500)) + "\n[recortado]" : contents[i]));
+  }
+  return parts.join("");
+}
+
+// Cambia lo anterior a `split` por su resumen, en una sesión nueva.
+export function replaceHistory(systemPrompt: string, split: number, summary: string): void {
+  const keptRoles: string[] = roles.slice(split);
+  const keptContents: string[] = contents.slice(split);
+  // Si la petición en curso queda en lo resumido, se guarda literal.
+  let request: string = "";
+  if (keptRoles.includes("user") == false && keptRoles.length > 0) {
+    for (let i = 1; i < split; i++) { if (roles[i] == "user") request = contents[i]; }
+  }
+  newSession(systemPrompt);
+  pushRecord("user", "Resumen de la conversación anterior:\n" + summary + (request.length > 0 ? "\n\nLa petición en curso, literal:\n" + request : ""));
+  for (let i = 0; i < keptRoles.length; i++) pushRecord(keptRoles[i], keptContents[i]);
+}
 
 // Sesiones: una carpeta por proyecto dentro de `base`, un fichero por sesión.
 export function openSessions(base: string, project: string): void {
@@ -68,10 +121,15 @@ export function openSessions(base: string, project: string): void {
   if (made.isOk() == false) sessionDir = "";
 }
 
+let saving: boolean = true;
+/** Para las sesiones que no hay que recuperar (--no-session). */
+export function stopSaving(): void { saving = false; }
+export function sessionPath(): string { return sessionFile; }
+
 export function newSession(systemPrompt: string): void {
   roles = [];
   contents = [];
-  sessionFile = sessionDir.length == 0 ? "" : sessionDir + "/" + numberToString(Date.now()) + ".log";
+  sessionFile = sessionDir.length == 0 || saving == false ? "" : sessionDir + "/" + numberToString(Date.now()) + ".log";
   pushRecord("system", systemPrompt);
 }
 

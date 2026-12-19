@@ -1,6 +1,7 @@
 // pro-agent: agente de programación en la terminal (estilo Pi) sobre easy-tui.
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
+//   pro-agent -p "petición" [--json]     responde y sale (ver headless.ts)
 import { mount, setTheme, darkTheme, Theme, Color } from "easy-tui/tui";
 import { line } from "../views";
 import { argument, argumentCount, exitProcess } from "estatic:process";
@@ -11,7 +12,11 @@ import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./ui";
 import { loadConfig, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
-import { openSessions, newSession, resumeSession, resumedUsage, addEntry } from "./state";
+import { setUnattended } from "./agent";
+import { setSelf } from "./subagent";
+import { cleanOutputs } from "./output";
+import { runHeadless } from "./headless";
+import { openSessions, stopSaving, newSession, resumeSession, resumedUsage, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
 import { restoreUsage, tickMinute } from "./usage";
 import { checkDeadline } from "./proc";
@@ -29,13 +34,33 @@ function shell(command: string, value: string): string {
 let configPath: string = process.env["PRO_AGENT_CONF"] ?? "";
 let resume: boolean = false;
 let yes: boolean = false;
+let prompt: string = "";
+let headless: boolean = false;
+let asJson: boolean = false;
+let model: string = "";
+let rules: string = "";
+const usage: string = `uso: pro-agent [opciones]
+       pro-agent -p "petición" [opciones]     responde y sale; con "-" la lee de la entrada
+
+  -c, --continue        sigue la última sesión de esta carpeta
+  --model nombre        otro modelo
+  --allow regla         permite sin preguntar, p. ej. --allow 'bash(npm test:*)'
+  --yes                 no pregunta nada
+  --json                con -p, la respuesta en JSON (result, error y tokens)
+  --no-session          no guarda la sesión
+  --config ruta.conf`;
 for (let i = 1; i < argumentCount(); i++) {
   const arg: string = argument(i);
   if (arg == "--continue" || arg == "-c") resume = true;
   else if (arg == "--yes") yes = true;
+  else if (arg == "--json") asJson = true;
+  else if (arg == "--no-session") stopSaving();
+  else if ((arg == "-p" || arg == "--print") && i + 1 < argumentCount()) { i++; headless = true; prompt = argument(i); }
+  else if (arg == "--model" && i + 1 < argumentCount()) { i++; model = argument(i); }
+  else if (arg == "--allow" && i + 1 < argumentCount()) { i++; rules = rules + "allow=" + argument(i) + "\n"; }
   else if (arg == "--config" && i + 1 < argumentCount()) { i++; configPath = argument(i); }
   else {
-    print("uso: pro-agent [--config ruta.conf] [--continue] [--yes]");
+    print(usage);
     exitProcess(arg == "--help" || arg == "-h" ? 0 : 2);
   }
 }
@@ -44,11 +69,13 @@ for (let i = 1; i < argumentCount(); i++) {
 if (configPath.length == 0) configPath = shell("p=$(command -v \"$1\") && d=$(dirname \"$(realpath \"$p\")\") && echo \"$d/../tui.conf\"", argument(0));
 const absolute: string = shell("realpath \"$1\"", configPath);
 if (absolute.length == 0) fail("no existe la configuración " + configPath);
-const loaded = loadConfig(absolute);
+const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
-selectModel("");
-if (yes) allowAll();
-if (terminal.isTTY() == false) fail("necesita un terminal interactivo");
+selectModel(model);
+if (yes) { allowAll(); setUnattended(); }
+if (headless == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o -p \"petición\")");
+setSelf(shell("realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
+cleanOutputs();
 
 const cwd: string = shell("pwd -P", "");
 let system: string = basePrompt() + "\nCarpeta de trabajo: " + cwd;
@@ -72,8 +99,11 @@ addEntry("view", line("title", "pro-agent") + start.map((text: string): string =
 setInterval(() => { checkDeadline(); }, 200);
 tickMinute();
 setInterval(() => { tickMinute(); }, 10000);
-// El gris de las pistas y los bordes de easy-tui casi no se lee en un terminal oscuro.
-const ours: Theme = darkTheme;
-ours.subtle = Color.SLATE_500;
-setTheme(ours);
-mount(App);
+if (headless) runHeadless(prompt, asJson);
+else {
+  // El gris de las pistas y los bordes de easy-tui casi no se lee en un terminal oscuro.
+  const ours: Theme = darkTheme;
+  ours.subtle = Color.SLATE_500;
+  setTheme(ours);
+  mount(App);
+}
