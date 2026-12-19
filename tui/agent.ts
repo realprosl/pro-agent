@@ -7,6 +7,7 @@ import { addEntry, appendToLast, dropLast, pushRecord, transcript, newSession, c
 import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables } from "./registry";
 import { runProcess, cancelProcess } from "./proc";
 import { draft } from "./ui";
+import { beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
 import { Attachment, Message, attached } from "./attachments";
 
 export interface PendingCall { tool: string; args: string; }
@@ -22,8 +23,6 @@ export const queue = signal<Message[]>(noMessages);
 export const pendingCall = signal<PendingCall>(noCall);
 /** Qué reintento viene y cuándo. */
 export const retryNote = signal<string>("");
-export const tokensIn = signal(0);
-export const tokensOut = signal(0);
 
 let steps: number = 0;
 let compacting: boolean = false;
@@ -81,7 +80,7 @@ function resetReply(): void {
 }
 
 function handleLine(line: string): void {
-  if (line.startsWith("data:") == false && line.startsWith("http:") == false) {
+  if (line.startsWith("data:") == false && line.startsWith("http:") == false && line.startsWith("quota:") == false) {
     if (otherText.length < 2000) otherText = otherText + line;
     return;
   }
@@ -108,9 +107,9 @@ function handleLine(line: string): void {
       if (parts[2].length > 0) callNames[index] = parts[2];
       callArgs[index] = callArgs[index] + parts.slice(3).join("\n");
     } else if (kind == "usage") {
-      const counts: string[] = value.split(" ");
-      tokensIn.set(parseInt(counts[0]));
-      tokensOut.set(tokensOut.peek() + parseInt(counts[1]));
+      noteUsage(value);
+    } else if (kind == "quota") {
+      noteQuota(value);
     } else if (kind == "error") {
       failure = value;
     } else if (kind == "status") {
@@ -159,6 +158,7 @@ function startModel(): void {
 
 function sendRequest(): void {
   resetReply();
+  beginRequest();
   startedAt = Date.now();
   let payload: string = transcript();
   if (compacting) {
@@ -237,6 +237,7 @@ function nextQueued(): void {
 function onModelDone(code: number, errors: string, timedOut: boolean): void {
   if (lineBuffer.length > 0) handleLine(lineBuffer.trim());
   lineBuffer = "";
+  endRequest();
   // Algunos servidores no mandan [DONE], pero sí por qué terminaron.
   if (code == 0 && finishReason.length > 0) sawDone = true;
   // Un error que llega dentro de la respuesta es definitivo.
@@ -267,7 +268,7 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
     pushRecord("user", "Resumen de la conversación anterior:\n" + answer);
     addEntry("info", "conversación compactada");
     addEntry("assistant", answer);
-    tokensIn.set(0);
+    emptyContext();
     compacting = false;
     nextQueued();
     return;
@@ -437,8 +438,7 @@ export function compact(): void {
 export function reset(): void {
   if (phase.peek() != "idle") return;
   allowed = [];
-  tokensIn.set(0);
-  tokensOut.set(0);
+  resetUsage();
   newSession(systemPrompt);
   clearScreen();
 }

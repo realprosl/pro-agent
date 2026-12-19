@@ -1,12 +1,8 @@
 // La línea de estado (qué está haciendo) y el pie.
-import { View, theme, useTerminalSize, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
-import { phase, pendingCall, queue, retryNote, tokensIn, tokensOut } from "../agent";
-import { modelName } from "../registry";
+import { View, component, theme, useTerminalSize, Row, Spread, Spinner, Text, Empty } from "easy-tui/tui";
+import { phase, pendingCall, queue, retryNote } from "../agent";
 import { scroll } from "../ui";
-
-let project: string = "";
-
-export function setProject(path: string): void { project = path; }
+import { Tokens, Suscripcion } from "./uso";
 
 function Actividad(): View {
   const now: string = phase.get();
@@ -26,6 +22,5 @@ export function Estado(): View {
 
 export function Pie(): View {
   const [width, height] = useTerminalSize();
-  return Column({ width: width },
-    Text(`${project} · ${modelName.get()} · ↑${tokensIn.get()} ↓${tokensOut.get()} tokens`, { color: theme().muted }));
+  return Spread({ width: width }, component("tokens", Tokens), component("suscripcion", Suscripcion));
 }

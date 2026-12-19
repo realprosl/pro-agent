@@ -1,11 +1,13 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, theme, useSignal, useKey, usePaste, useTerminalSize, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
+import { View, theme, useSignal, useKey, usePaste, useTerminalSize, visibleWidth, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
+import { sliceVisible } from "easy-tui/lib/ansi";
 import { Margen } from "./icono";
 import { runCommand } from "../commands";
 import { submit } from "../agent";
 import { Attachment, attached, askInput, dropLastAttachment, takeAttachments } from "../attachments";
-import { above, draft, scroll, insertText } from "../ui";
+import { above, draft, scroll, insertText, projectPath } from "../ui";
+import { modelName } from "../registry";
 
 const noLines: string[] = [];
 
@@ -64,8 +66,18 @@ export function Entrada(): View {
     ...above.get().map((line: string): View => Text(`  ${line}`, { color: theme().muted })),
     Row({ gap: 0, valign: "middle" },
       Margen(),
-      Box({ width: width - 3, focused: true },
+      Box({ width: width - 3, focused: true, title: cabecera(modelName.get(), projectPath(), width - 9) },
         TextInput({ bind: draft, onSubmit: send, width: width - 7, placeholder: "escribe una petición o /help" }))));
+}
+
+// Lo que va en el borde de arriba: el modelo a la izquierda y la carpeta a la
+// derecha, recortada por delante (interesa el final) o fuera si no caben.
+function cabecera(model: string, folder: string, width: number): string {
+  const room: number = width - visibleWidth(model) - 4;
+  if (room < 8) return model;
+  const size: number = visibleWidth(folder);
+  const path: string = size <= room ? folder : "…" + sliceVisible(folder, size - room + 1, size);
+  return `${model} ${"─".repeat(width - visibleWidth(model) - visibleWidth(path) - 2)} ${path}`;
 }
 
 function Adjuntos(files: Attachment[]): View {

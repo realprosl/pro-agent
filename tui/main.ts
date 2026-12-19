@@ -9,10 +9,11 @@ import { spawnSync } from "estatic:child_process";
 import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
 import { App } from "./app";
-import { setProject } from "./componentes/estado";
+import { setProject } from "./ui";
 import { loadConfig, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
-import { openSessions, newSession, resumeSession, addEntry } from "./state";
+import { openSessions, newSession, resumeSession, resumedUsage, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
+import { restoreUsage, tickMinute } from "./usage";
 import { checkDeadline } from "./proc";
 
 function fail(message: string): void {
@@ -57,15 +58,20 @@ if (existsSync("AGENTS.md")) {
 }
 setBasePrompt(system);
 system = refreshSystem();
-setProject(cwd);
+setProject(cwd, process.env["HOME"] ?? "");
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
-if (resume && resumeSession(system)) addEntry("info", "sesión recuperada");
+if (resume && resumeSession(system)) {
+  restoreUsage(resumedUsage());
+  addEntry("info", "sesión recuperada");
+}
 else newSession(system);
 // El inicio: qué se puede hacer desde aquí.
 const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
 addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
 
 setInterval(() => { checkDeadline(); }, 200);
+tickMinute();
+setInterval(() => { tickMinute(); }, 10000);
 // El gris de las pistas y los bordes de easy-tui casi no se lee en un terminal oscuro.
 const ours: Theme = darkTheme;
 ours.subtle = Color.SLATE_500;

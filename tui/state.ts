@@ -34,6 +34,13 @@ function save(role: string, content: string): void {
   if (done.isOk() == false) { sessionFile = ""; addEntry("error", "no se puede guardar la sesión"); }
 }
 
+// Algo que se guarda con la sesión pero no ve el modelo.
+export function saveNote(role: string, text: string): void { save(role, text); }
+
+// El último uso guardado en la sesión recuperada.
+let usageNote: string = "";
+export function resumedUsage(): string { return usageNote; }
+
 export function pushRecord(role: string, text: string): void {
   const content: string = cleanUtf8(text);
   roles.push(role);
@@ -96,6 +103,7 @@ export function resumeSession(systemPrompt: string): boolean {
   for (let i = 0; i < oldRoles.length; i++) {
     const role: string = oldRoles[i];
     const content: string = cleanUtf8(oldContents[i]);
+    if (role == "usage") { usageNote = content; continue; }
     if (role == "tool") {
       if (open.length > 0) open.shift();
     } else if (role != "call") {
