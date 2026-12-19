@@ -46,8 +46,8 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
   permisos, por eso pregunta antes.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
-Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (historial y sesiones), `registry.ts` (plugins), `proc.ts` (procesos).
+Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `proc.ts` (procesos). Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 ## Requisitos
 

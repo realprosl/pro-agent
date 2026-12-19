@@ -1,14 +1,15 @@
 // pro-agent: agente de programación en la terminal (estilo Pi) sobre easy-tui.
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
-import { mount } from "easy-tui/react";
+import { mount } from "easy-tui/tui";
 import { argument, argumentCount, exitProcess } from "estatic:process";
 import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
 import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
-import { App, setProject } from "./app";
-import { loadConfig, basePrompt, allowAll, toolNames } from "./registry";
+import { App } from "./app";
+import { setProject } from "./componentes/estado";
+import { loadConfig, basePrompt, allowAll, toolNames, selectModel } from "./registry";
 import { openSessions, newSession, resumeSession, addEntry } from "./state";
 import { setSystemPrompt } from "./agent";
 import { checkDeadline } from "./proc";
@@ -43,6 +44,7 @@ const absolute: string = shell("realpath \"$1\"", configPath);
 if (absolute.length == 0) fail("no existe la configuración " + configPath);
 const loaded = loadConfig(absolute);
 if (loaded.isOk() == false) fail(loaded.error());
+selectModel("");
 if (yes) allowAll();
 if (terminal.isTTY() == false) fail("necesita un terminal interactivo");
 
@@ -57,7 +59,7 @@ setProject(cwd);
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
 if (resume && resumeSession(system)) addEntry("info", "sesión recuperada");
 else newSession(system);
-addEntry("info", "pro-agent · herramientas: " + toolNames() + " · /help");
+addEntry("info", `pro-agent · herramientas: ${toolNames()} · /help`);
 
 setInterval(() => { checkDeadline(); }, 200);
 mount(App);

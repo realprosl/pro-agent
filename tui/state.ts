@@ -1,27 +1,31 @@
 // Lo que se ve (entradas) y lo que sabe el modelo (historial de registros).
 // Solo este módulo los modifica.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "estatic:fs";
+import { Signal, signal } from "easy-tui/tui";
 import { record, parseTranscript } from "../common";
 
-export class Entry { kind: string; text: string; constructor(kind: string, text: string) { this.kind = kind; this.text = text; } }
+// El texto va en su propia señal: al llegar un trozo de respuesta solo se rehace
+// ese mensaje.
+export interface Entry { id: number; kind: string; text: Signal<string>; }
 
-let entries: Entry[] = [];
+const none: Entry[] = [];
+export const entries = signal<Entry[]>(none);
+let nextId: number = 0;
 let roles: string[] = [];
 let contents: string[] = [];
-let version: number = 0;          // cambia al vaciar la pantalla (invalida cachés)
 let sessionDir: string = "";
 let sessionFile: string = "";
 
-export function entryCount(): number { return entries.length; }
-export function entryKind(i: number): string { return entries[i].kind; }
-export function entryText(i: number): string { return entries[i].text; }
-export function screenVersion(): number { return version; }
-
-export function addEntry(kind: string, text: string): void { entries.push(new Entry(kind, text)); }
-export function appendToLast(text: string): void {
-  if (entries.length > 0) entries[entries.length - 1].text = entries[entries.length - 1].text + text;
+export function addEntry(kind: string, text: string): void {
+  nextId = nextId + 1;
+  const entry: Entry = { id: nextId, kind: kind, text: signal<string>(text) };
+  entries.set([...entries.peek(), entry]);
 }
-export function clearScreen(): void { entries = []; version = version + 1; }
+export function appendToLast(text: string): void {
+  const all: Entry[] = entries.peek();
+  if (all.length > 0) all[all.length - 1].text.update((before: string): string => before + text);
+}
+export function clearScreen(): void { entries.set(none); }
 
 function save(role: string, content: string): void {
   if (sessionFile.length == 0 || role == "system") return;
