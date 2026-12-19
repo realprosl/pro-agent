@@ -2,6 +2,7 @@
 import { readFileSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
+import { signal } from "easy-tui/tui";
 import { loadPlugin, pluginName, pluginProvides, pluginSchema, configurePlugin, callPlugin } from "../host";
 
 let names: string[] = [];
@@ -36,6 +37,16 @@ export function callService(service: string, payload: string): Result<string, st
   const handle: number = findService(service);
   if (handle < 0) return err<string>("ningún plugin ofrece " + service);
   return callPlugin(handle, service, payload);
+}
+
+/** El modelo en uso, para el pie. */
+export const modelName = signal<string>("?");
+
+// Cambia de modelo ("" = deja el que hay) y devuelve cuál queda.
+export function selectModel(name: string): Result<string, string> {
+  const model = callService("llm:model", name);
+  if (model.isOk()) modelName.set(model.value());
+  return model;
 }
 
 // `path` debe ser absoluta: las rutas de los plugins son relativas a su carpeta.

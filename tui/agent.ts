@@ -1,19 +1,29 @@
 // El bucle  modelo -> herramientas -> modelo, sin bloquear: cada paso termina
 // en una función que arranca el siguiente.
-import { requestRender } from "easy-tui/react";
+import { signal } from "easy-tui/tui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record } from "../common";
 import { addEntry, appendToLast, pushRecord, transcript, newSession, clearScreen } from "./state";
 import { callService, toolDefinitions, needsConfirmation, stepLimit } from "./registry";
 import { runProcess, cancelProcess } from "./proc";
 
-let phase: string = "idle";       // idle | model | confirm | tool
-let queue: string[] = [];
+export interface PendingCall { tool: string; args: string; }
+const noCall: PendingCall = { tool: "", args: "" };
+const noTexts: string[] = [];
+
+// Lo que enseña la pantalla va en señales: cada componente sigue solo lo que lee.
+/** idle | model | confirm | tool */
+export const phase = signal<string>("idle");
+/** Lo escrito mientras trabajaba. */
+export const queue = signal<string[]>(noTexts);
+/** La llamada por la que se pregunta o que se está ejecutando. */
+export const pendingCall = signal<PendingCall>(noCall);
+export const tokensIn = signal(0);
+export const tokensOut = signal(0);
+
 let steps: number = 0;
 let compacting: boolean = false;
 let systemPrompt: string = "";
-let tokensIn: number = 0;
-let tokensOut: number = 0;
 
 // Respuesta en curso.
 let lineBuffer: string = "";
@@ -31,18 +41,11 @@ let toolOutput: string = "";
 
 const maxToolText: number = 30000;
 
-export function currentPhase(): string { return phase; }
-export function inputTokens(): number { return tokensIn; }
-export function outputTokens(): number { return tokensOut; }
-export function queuedCount(): number { return queue.length; }
-export function pendingTool(): string { return callPos < callNames.length ? callNames[callPos] : ""; }
-export function pendingArguments(): string { return callPos < callArgs.length ? callArgs[callPos] : ""; }
 export function setSystemPrompt(text: string): void { systemPrompt = text; }
 
 function setIdle(): void {
-  phase = "idle";
   compacting = false;
-  requestRender();
+  phase.set("idle");
 }
 
 function resetReply(): void {
@@ -87,8 +90,8 @@ function handleLine(line: string): void {
       callArgs[index] = callArgs[index] + parts.slice(3).join("\n");
     } else if (kind == "usage") {
       const counts: string[] = value.split(" ");
-      tokensIn = parseInt(counts[0]);
-      tokensOut = tokensOut + parseInt(counts[1]);
+      tokensIn.set(parseInt(counts[0]));
+      tokensOut.set(tokensOut.peek() + parseInt(counts[1]));
     } else if (kind == "error") {
       failure = value;
     } else if (kind == "done") {
@@ -106,7 +109,6 @@ function onModelChunk(chunk: string): void {
     handleLine(line.trim());
     end = lineBuffer.indexOf("\n");
   }
-  requestRender();
 }
 
 // El turno del asistente, con su razonamiento delante (la API lo exige de vuelta).
@@ -117,7 +119,7 @@ function keepAnswer(): void {
 
 function startModel(): void {
   if (steps >= stepLimit()) {
-    addEntry("info", "límite de " + numberToString(stepLimit()) + " pasos; escribe «sigue» para continuar");
+    addEntry("info", `límite de ${stepLimit()} pasos; escribe «sigue» para continuar`);
     setIdle();
     return;
   }
@@ -135,15 +137,20 @@ function startModel(): void {
     setIdle();
     return;
   }
-  phase = "model";
-  requestRender();
+  phase.set("model");
   runProcess("curl", ["-K", "-"], request.value(), 660, onModelChunk, onModelDone);
+}
+
+function takeQueued(): string {
+  const texts: string[] = queue.peek();
+  queue.set(texts.slice(1));
+  return texts[0];
 }
 
 // Atiende el primer mensaje que se escribió mientras trabajaba.
 function nextQueued(): void {
-  if (queue.length == 0) { setIdle(); return; }
-  const text: string = queue.shift() ?? "";
+  if (queue.peek().length == 0) { setIdle(); return; }
+  const text: string = takeQueued();
   addEntry("user", text);
   pushRecord("user", text);
   steps = 0;
@@ -162,7 +169,7 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   if (failure.length > 0) {
     addEntry("error", failure);
     if (answer.length > 0 && compacting == false) keepAnswer();
-    queue = [];
+    queue.set(noTexts);
     setIdle();
     return;
   }
@@ -172,15 +179,15 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
     pushRecord("user", "Resumen de la conversación anterior:\n" + answer);
     addEntry("info", "conversación compactada");
     addEntry("assistant", answer);
-    tokensIn = 0;
+    tokensIn.set(0);
     compacting = false;
     nextQueued();
     return;
   }
   if (answer.length > 0 || callIds.length > 0) keepAnswer();
   for (let i = 0; i < callIds.length; i++) {
-    if (callIds[i].length == 0) callIds[i] = "call_" + numberToString(Date.now()) + "_" + numberToString(i);
-    pushRecord("call", callIds[i] + "\n" + callNames[i] + "\n" + callArgs[i]);
+    if (callIds[i].length == 0) callIds[i] = `call_${Date.now()}_${i}`;
+    pushRecord("call", `${callIds[i]}\n${callNames[i]}\n${callArgs[i]}`);
   }
   if (callIds.length == 0) { nextQueued(); return; }
   nextCall();
@@ -192,7 +199,6 @@ function finishCall(result: string): void {
   pushRecord("tool", callIds[callPos] + "\n" + text);
   addEntry("result", text);
   callPos = callPos + 1;
-  requestRender();
 }
 
 function onToolOutput(chunk: string): void {
@@ -203,7 +209,7 @@ function onToolOutput(chunk: string): void {
 function onToolDone(code: number, errors: string, timedOut: boolean): void {
   let result: string = toolOutput + errors;
   if (timedOut) result = result + "\n[cortado: superó el tiempo máximo]";
-  else if (code != 0) result = result + "\n[código de salida " + numberToString(code) + "]";
+  else if (code != 0) result = result + `\n[código de salida ${code}]`;
   if (result.length == 0) result = "(sin salida)";
   finishCall(result);
   nextCall();
@@ -220,8 +226,7 @@ function execute(): boolean {
     const rest: string = reply.substring(5);
     const eol: number = rest.indexOf("\n");
     toolOutput = "";
-    phase = "tool";
-    requestRender();
+    phase.set("tool");
     runProcess("/bin/sh", ["-c", "exec 2>&1\n" + rest.substring(eol + 1)], "", parseInt(rest.substring(0, eol)), onToolOutput, onToolDone);
     return false;
   }
@@ -229,7 +234,10 @@ function execute(): boolean {
   return true;
 }
 
-function describeCall(): void { addEntry("tool", callNames[callPos] + " " + callArgs[callPos]); }
+function describeCall(): void {
+  addEntry("tool", `${callNames[callPos]} ${callArgs[callPos]}`);
+  pendingCall.set({ tool: callNames[callPos], args: callArgs[callPos] });
+}
 
 function mustAsk(): boolean {
   return needsConfirmation(callNames[callPos]) && allowed.includes(callNames[callPos]) == false;
@@ -238,12 +246,12 @@ function mustAsk(): boolean {
 function nextCall(): void {
   while (callPos < callIds.length) {
     describeCall();
-    if (mustAsk()) { phase = "confirm"; requestRender(); return; }
+    if (mustAsk()) { phase.set("confirm"); return; }
     if (execute() == false) return;
   }
   // Lo escrito mientras tanto entra antes de la siguiente respuesta.
-  while (queue.length > 0) {
-    const text: string = queue.shift() ?? "";
+  while (queue.peek().length > 0) {
+    const text: string = takeQueued();
     addEntry("user", text);
     pushRecord("user", text);
     steps = 0;
@@ -252,7 +260,7 @@ function nextCall(): void {
 }
 
 export function submit(text: string): void {
-  if (phase != "idle") { queue.push(text); requestRender(); return; }
+  if (phase.peek() != "idle") { queue.set([...queue.peek(), text]); return; }
   addEntry("user", text);
   pushRecord("user", text);
   steps = 0;
@@ -261,7 +269,7 @@ export function submit(text: string): void {
 
 // Respuesta a "¿ejecutar?": "y" sí, "a" siempre en esta sesión, "n" no.
 export function answerConfirmation(choice: string): void {
-  if (phase != "confirm") return;
+  if (phase.peek() != "confirm") return;
   if (choice == "n") {
     finishCall("el usuario no ha permitido ejecutarlo");
     nextCall();
@@ -273,9 +281,9 @@ export function answerConfirmation(choice: string): void {
 
 // Cancela lo que esté en marcha y devuelve lo que quedaba en cola.
 export function abort(): string {
-  if (phase == "idle") return "";
+  if (phase.peek() == "idle") return "";
   cancelProcess();
-  if (phase == "model") {
+  if (phase.peek() == "model") {
     if (answer.length > 0 && compacting == false) keepAnswer();
   } else {
     while (callPos < callIds.length) {
@@ -283,15 +291,15 @@ export function abort(): string {
       callPos = callPos + 1;
     }
   }
-  const pending: string = queue.join(" ");
-  queue = [];
+  const pending: string = queue.peek().join(" ");
+  queue.set(noTexts);
   addEntry("info", "cancelado");
   setIdle();
   return pending;
 }
 
 export function compact(): void {
-  if (phase != "idle") return;
+  if (phase.peek() != "idle") return;
   compacting = true;
   steps = 0;
   addEntry("info", "compactando…");
@@ -299,10 +307,10 @@ export function compact(): void {
 }
 
 export function reset(): void {
-  if (phase != "idle") return;
+  if (phase.peek() != "idle") return;
   allowed = [];
-  tokensIn = 0;
-  tokensOut = 0;
+  tokensIn.set(0);
+  tokensOut.set(0);
   newSession(systemPrompt);
   clearScreen();
 }

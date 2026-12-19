@@ -1,77 +1,57 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { theme, useState, useKey, Box, Column, Row, Text, TextInput } from "easy-tui/react";
+import { View, theme, useSignal, useKey, useTerminalSize, Box, Column, Row, Text, TextInput } from "easy-tui/tui";
 import { Margen } from "./icono";
 import { runCommand } from "../commands";
 import { submit } from "../agent";
+import { draft, scroll } from "../ui";
 
-export interface EntradaProps {
-  draft: string;
-  onChange: (value: string) => void;
-  onSend: () => void;
-  icon: string;
-  width: number;
-}
+const noLines: string[] = [];
 
-export function Entrada(props: EntradaProps): string[] {
-  const [pending, setPending] = useState(noLines());
-  const [history, setHistory] = useState(noLines());
-  const [position, setPosition] = useState(0);
-  const draft: string = props.draft;
-  const onChange = props.onChange;
-  const onSend = props.onSend;
+export function Entrada(): View {
+  const [width, height] = useTerminalSize();
+  const pending = useSignal<string[]>(noLines);
+  const history = useSignal<string[]>(noLines);
+  const position = useSignal<number>(0);
 
   // Pasa lo escrito a las líneas de arriba y vacía el campo.
   const newLine = (line: string) => {
-    setPending([pending, [line]].flat());
-    onChange("");
+    pending.set([...pending.peek(), line]);
+    draft.set("");
   };
   const send = (typed: string) => {
     if (typed.endsWith("\\")) {
       newLine(typed.substring(0, typed.length - 1));
       return;
     }
-    const all: string = pending.length > 0 ? pending.join("\n") + "\n" + typed : typed;
+    const all: string = [...pending.peek(), typed].join("\n");
     if (all.trim().length == 0) return;
-    onChange("");
-    setPending(noLines());
-    setHistory([history, [typed]].flat());
-    setPosition(history.length + 1);
-    onSend();
+    history.set([...history.peek(), typed]);
+    position.set(history.peek().length);
+    pending.set(noLines);
+    draft.set("");
+    scroll.set(0);
     if (all.startsWith("/")) runCommand(all.trim());
     else submit(all);
   };
   const recall = (delta: number) => {
-    const next: number = position + delta;
-    if (next < 0 || next > history.length) return;
-    setPosition(next);
-    onChange(next == history.length ? "" : history[next]);
+    const past: string[] = history.peek();
+    const next: number = position.peek() + delta;
+    if (next < 0 || next > past.length) return;
+    position.set(next);
+    draft.set(next == past.length ? "" : past[next]);
   };
 
   useKey("up", () => { recall(-1); });
   useKey("down", () => { recall(1); });
   // alt+enter llega como alt más el carácter de retorno.
-  useKey("alt+\r", () => { newLine(draft); });
-  useKey("alt+\n", () => { newLine(draft); });
+  useKey("alt+\r", () => { newLine(draft.peek()); });
+  useKey("alt+\n", () => { newLine(draft.peek()); });
 
-  const t = theme();
-  return Column({},
-    Column({ width: props.width },
-      ...pending.map((line: string) => Text("  " + line, { color: t.subtle }))),
-    Row({ gap: 0 },
-      // El icono va a la altura del texto (la línea central del recuadro).
-      Column({}, Text("   "), Margen(props.icon)),
-      Box({ width: props.width - 3, focused: true },
-        TextInput({
-          value: draft,
-          onChange: onChange,
-          onSubmit: send,
-          width: props.width - 7,
-          placeholder: "escribe una petición o /help"
-        }))));
-}
-
-function noLines(): string[] {
-  const none: string[] = [];
-  return none;
+  return Column({ width: width },
+    ...pending.get().map((line: string): View => Text(`  ${line}`, { color: theme().subtle })),
+    Row({ gap: 0, valign: "middle" },
+      Margen(),
+      Box({ width: width - 3, focused: true },
+        TextInput({ bind: draft, onSubmit: send, width: width - 7, placeholder: "escribe una petición o /help" }))));
 }

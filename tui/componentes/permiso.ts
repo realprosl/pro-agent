@@ -1,28 +1,27 @@
 // La pregunta antes de escribir o ejecutar.
-import { theme, useKey, Column, Row, Text } from "easy-tui/react";
+import { View, theme, useKey, useTerminalSize, Column, Row, Text } from "easy-tui/tui";
 import { Llamada } from "./llamada";
 import { Margen } from "./icono";
-import { answerConfirmation } from "../agent";
+import { Recortado } from "./dibujo";
+import { answerConfirmation, pendingCall } from "../agent";
+import { expanded } from "../ui";
 
-export interface PermisoProps { tool: string; args: string; icon: string; width: number; rows: number; }
-
-export function Permiso(props: PermisoProps): string[] {
+export function Permiso(): View {
   // Los atajos solo existen mientras se ve la pregunta.
   useKey("y", () => { answerConfirmation("y"); });
   useKey("s", () => { answerConfirmation("y"); });
   useKey("a", () => { answerConfirmation("a"); });
   useKey("n", () => { answerConfirmation("n"); });
   const t = theme();
-  const inner: number = props.width - 3;
-  const call: string[] = Llamada(props.tool, props.args, inner - 2);
-  const none: string[] = [];
+  const [width, height] = useTerminalSize();
+  const call = pendingCall.get();
+  const inner: number = width - 3;
+  const rows: number = expanded.get() ? Math.max(3, height - 8) : 6;
   return Row({ gap: 0 },
-    Margen(props.icon),
+    Margen(),
     Column({ width: inner },
-      Text("¿Permitir " + props.tool + "?", { color: t.warning, bold: true }),
-      Row({ gap: 0 }, Text("  "), call.slice(0, props.rows)),
-      call.length > props.rows
-        ? Text("  … " + numberToString(call.length - props.rows) + " líneas más (ctrl+o para verlas)", { color: t.warning })
-        : none,
+      Text(`¿Permitir ${call.tool}?`, { color: t.warning, bold: true }),
+      Recortado({ width: inner, max: rows, before: "  … ", after: "líneas más (ctrl+o para verlas)", warn: true },
+        Row({ gap: 0 }, Text("  "), Llamada(call.tool, call.args, inner - 2))),
       Text("[y] sí  [a] siempre  [n] no  [esc] cancelar", { color: t.subtle })));
 }

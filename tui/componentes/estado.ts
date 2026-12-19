@@ -1,25 +1,31 @@
 // La línea de estado (qué está haciendo) y el pie.
-import { theme, Column, Text, useAnimation } from "easy-tui/react";
+import { View, theme, useTerminalSize, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
+import { phase, pendingCall, queue, tokensIn, tokensOut } from "../agent";
+import { modelName } from "../registry";
+import { scroll } from "../ui";
 
-export interface EstadoProps { phase: string; tool: string; queued: number; scrolled: boolean; width: number; }
+let project: string = "";
 
-function Actividad(props: EstadoProps): string {
-  if (props.phase != "model" && props.phase != "tool") return "";
-  const frames: string[] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-  const frame: string = frames[Math.floor(useAnimation() / 80) % frames.length];
-  const doing: string = props.phase == "model" ? " pensando" : " ejecutando " + props.tool;
-  const queue: string = props.queued > 0 ? " · " + numberToString(props.queued) + " en cola" : "";
-  return frame + doing + " · esc cancela" + queue;
+export function setProject(path: string): void { project = path; }
+
+function Actividad(): View {
+  const now: string = phase.get();
+  if (now != "model" && now != "tool") return Empty();
+  const waiting: number = queue.get().length;
+  const doing: string = now == "model" ? "pensando" : `ejecutando ${pendingCall.get().tool}`;
+  const queued: string = waiting > 0 ? ` · ${waiting} en cola` : "";
+  return Row({}, Spinner({}), Text(`${doing} · esc cancela${queued}`, { color: theme().primary }));
 }
 
-export function Estado(props: EstadoProps): string[] {
-  const value: string = Actividad(props) + (props.scrolled ? "  ↑ desplazado (pgdn baja)" : "");
-  return Column({ width: props.width }, Text(value, { color: theme().primary }));
+export function Estado(): View {
+  return Row({ gap: 0 },
+    Text(""),   // ocupa su línea aunque no haya nada que decir
+    Actividad(),
+    Text(scroll.get() > 0 ? "  ↑ desplazado (pgdn baja)" : "", { color: theme().primary }));
 }
 
-export interface PieProps { project: string; model: string; input: number; output: number; width: number; }
-
-export function Pie(props: PieProps): string[] {
-  const value: string = props.project + " · " + props.model + " · ↑" + numberToString(props.input) + " ↓" + numberToString(props.output) + " tokens";
-  return Column({ width: props.width }, Text(value, { color: theme().subtle }));
+export function Pie(): View {
+  const [width, height] = useTerminalSize();
+  return Column({ width: width },
+    Text(`${project} · ${modelName.get()} · ↑${tokensIn.get()} ↓${tokensOut.get()} tokens`, { color: theme().subtle }));
 }
