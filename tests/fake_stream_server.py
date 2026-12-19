@@ -86,6 +86,12 @@ class Handler(BaseHTTPRequestHandler):
             if last["role"] == "user":
                 events = call(0, "l1", "read", {"path": "corto.txt"}) + call(1, "l2", "write", {"path": "cortado.txt", "content": "0123456789"})[:-3] + finish("length")
             else: events = text("enterado")
+        elif last_user == "usa-skill":
+            steps = [{"name": "saludo"}, {"name": "saludo", "file": "references/extra.md"}, {"name": "saludo", "file": "../../../fuera.txt"}]
+            done = len(messages) - 1 - max(i for i, m in enumerate(messages) if m["role"] == "user")
+            events = call(0, "s%d" % done, "skill", steps[done // 2]) if done // 2 < len(steps) else text("skill usada")
+        elif last_user.startswith("di hola"):
+            events = call(0, "h1", "hola", {}) if last["role"] == "user" else text("saludado")
         else: events = text("eco: " + last_user) + finish("stop")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

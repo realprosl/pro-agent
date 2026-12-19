@@ -3,19 +3,30 @@ import { readFileSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-tui/tui";
-import { loadPlugin, pluginName, pluginProvides, pluginSchema, configurePlugin, callPlugin } from "../host";
+import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
-let names: string[] = [];
-let handles: number[] = [];
+interface Plugin { name: string; path: string; handle: number; services: string[]; }
+
+let plugins: Plugin[] = [];
 let schemas: string[] = [];
+let options: string = "";
 let maxSteps: number = 50;
 let systemText: string = "Eres pro-agent, un agente de programación que trabaja en la terminal del usuario. Usa las herramientas para leer antes de cambiar, haz cambios pequeños y comprueba el resultado. Responde breve.";
 let confirmList: string = "write,edit,bash";
 let shareKey: boolean = false;
 
 function findService(service: string): number {
-  for (let i = 0; i < names.length; i++) { if (names[i] == service) return handles[i]; }
+  for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.handle; }
   return -1;
+}
+
+// Los nombres que hay detrás de un prefijo ("tool:", "command:", "prompt:").
+function servicesOf(prefix: string): string[] {
+  const out: string[] = [];
+  for (const plugin of plugins) {
+    for (const service of plugin.services) { if (service.startsWith(prefix)) out.push(service.substring(prefix.length)); }
+  }
+  return out;
 }
 
 export function hasService(service: string): boolean { return findService(service) >= 0; }
@@ -28,10 +39,32 @@ export function needsConfirmation(tool: string): boolean {
 }
 export function allowAll(): void { confirmList = ""; }
 
-export function toolNames(): string {
-  const out: string[] = [];
-  for (const name of names) { if (name.startsWith("tool:")) out.push(name.substring(5)); }
-  return out.join(", ");
+export function toolNames(): string { return servicesOf("tool:").join(", "); }
+export function commandNames(): string[] { return servicesOf("command:"); }
+
+// Lo que los plugins añaden al prompt del sistema (servicios "prompt:…").
+export function promptSections(): string {
+  let out: string = "";
+  for (const name of servicesOf("prompt:")) {
+    const text = callService("prompt:" + name, "");
+    if (text.isOk() && text.value().length > 0) out = out + "\n\n" + text.value();
+  }
+  return out;
+}
+
+export function pluginViewOf(service: string, surface: string, payload: string): string {
+  const handle: number = findService(service);
+  return handle < 0 ? "" : pluginView(handle, surface, service, payload);
+}
+
+// Vuelve a pedir las definiciones de las herramientas. Se guardan porque, si
+// cambian en cada petición, el proveedor pierde la caché de la conversación.
+export function refreshSchemas(): void {
+  schemas = [];
+  for (const plugin of plugins) {
+    const schema: string = pluginSchema(plugin.handle);
+    if (schema.length > 0) schemas.push(schema);
+  }
 }
 
 export function callService(service: string, payload: string): Result<string, string> {
@@ -58,13 +91,79 @@ export function selectModel(name: string): Result<string, string> {
   return model;
 }
 
+function openPlugin(path: string): Result<Plugin, string> {
+  const loaded = loadPlugin(path);
+  if (loaded.isOk() == false) return err<Plugin>(loaded.error());
+  const handle: number = loaded.value();
+  const configured = configurePlugin(handle, options);
+  if (configured.isOk() == false) { const why: string = configured.error(); unloadPlugin(handle); return err<Plugin>(why); }
+  const services: string[] = [];
+  for (const service of pluginProvides(handle).split(",")) { if (service.trim().length > 0) services.push(service.trim()); }
+  const plugin: Plugin = { name: pluginName(handle), path: path, handle: handle, services: services };
+  return ok(plugin);
+}
+
+function missingModel(list: Plugin[]): boolean {
+  const has = (service: string): boolean => list.some((p: Plugin): boolean => p.services.includes(service));
+  return has("llm:request") == false || has("llm:event") == false;
+}
+
+// Carga un plugin, también con el agente en marcha. Con `replace` ocupa el sitio
+// de los que ofrecen lo mismo. Si algo falla, todo queda como estaba.
+export function addPlugin(path: string, replace: boolean, starting: boolean): Result<string, string> {
+  const opened = openPlugin(path);
+  if (opened.isOk() == false) return err<string>(opened.error());
+  const fresh: Plugin = opened.value();
+  const next: Plugin[] = [];
+  const old: Plugin[] = [];
+  let placed: boolean = false;
+  for (const plugin of plugins) {
+    let clash: string = plugin.name == fresh.name ? "el nombre " + fresh.name : "";
+    for (const service of fresh.services) { if (plugin.services.includes(service)) clash = "el servicio " + service; }
+    if (clash.length == 0) { next.push(plugin); continue; }
+    if (replace == false) {
+      unloadPlugin(fresh.handle);
+      return err<string>(clash + " lo ofrecen dos plugins" + (starting ? "" : ": " + plugin.name + " ya está cargado (--replace lo cambia)"));
+    }
+    old.push(plugin);
+    if (placed == false) next.push(fresh);
+    placed = true;
+  }
+  if (placed == false) next.push(fresh);
+  if (starting == false && missingModel(next)) {
+    unloadPlugin(fresh.handle);
+    return err<string>("el agente se quedaría sin modelo");
+  }
+  plugins = next;
+  for (const plugin of old) unloadPlugin(plugin.handle);
+  return ok(fresh.name);
+}
+
+export function pluginPath(name: string): string {
+  for (const plugin of plugins) { if (plugin.name == name) return plugin.path; }
+  return "";
+}
+
+export function removePlugin(name: string): Result<string, string> {
+  const next: Plugin[] = plugins.filter((p: Plugin): boolean => p.name != name);
+  if (next.length == plugins.length) return err<string>("no hay ningún plugin " + name);
+  if (missingModel(next)) return err<string>("el agente se quedaría sin modelo; para cambiarlo usa /plugin load ruta --replace");
+  const old: Plugin[] = plugins.filter((p: Plugin): boolean => p.name == name);
+  plugins = next;
+  for (const plugin of old) unloadPlugin(plugin.handle);
+  return ok(name);
+}
+
+export function pluginList(): string {
+  return plugins.map((p: Plugin): string => p.name + (hasView(p.handle) ? " (con vista)" : "") + ": " + p.services.join(", ")).join("\n");
+}
+
 // `path` debe ser absoluta: las rutas de los plugins son relativas a su carpeta.
 export function loadConfig(path: string): Result<boolean, string> {
   const text = readFileSync(path);
   if (text.isOk() == false) return err<boolean>("no se puede leer " + path);
   const baseDir: string = dirname(path);
-  const plugins: string[] = [];
-  let options: string = "";
+  const paths: string[] = [];
   for (const rawLine of text.value().split("\n")) {
     const line: string = rawLine.trim();
     if (line.length == 0 || line.startsWith("#")) continue;
@@ -72,7 +171,7 @@ export function loadConfig(path: string): Result<boolean, string> {
     const command: string = space < 0 ? line : line.substring(0, space);
     const rest: string = space < 0 ? "" : line.substring(space + 1).trim();
     if (command == "plugin") {
-      plugins.push(isAbsolute(rest) ? rest : join(baseDir, rest));
+      paths.push(isAbsolute(rest) ? rest : join(baseDir, rest));
     } else if (command == "option") {
       const split: number = rest.indexOf(" ");
       const key: string = split < 0 ? rest : rest.substring(0, split);
@@ -86,22 +185,10 @@ export function loadConfig(path: string): Result<boolean, string> {
       return err<boolean>("orden desconocida en " + path + ": " + command);
     }
   }
-  for (const pluginPath of plugins) {
-    const loaded = loadPlugin(pluginPath);
-    if (loaded.isOk() == false) return err<boolean>(loaded.error());
-    const handle: number = loaded.value();
-    const configured = configurePlugin(handle, options);
-    if (configured.isOk() == false) return err<boolean>(configured.error());
-    for (const service of pluginProvides(handle).split(",")) {
-      const name: string = service.trim();
-      if (name.length == 0) continue;
-      if (findService(name) >= 0) return err<boolean>("el servicio " + name + " lo ofrecen dos plugins");
-      names.push(name);
-      handles.push(handle);
-    }
-    const schema: string = pluginSchema(handle);
-    if (schema.length > 0) schemas.push(schema);
+  for (const pluginPath of paths) {
+    const added = addPlugin(pluginPath, false, true);
+    if (added.isOk() == false) return err<boolean>(added.error());
   }
-  if (findService("llm:request") < 0 || findService("llm:event") < 0) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
+  if (missingModel(plugins)) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
   return ok(true);
 }

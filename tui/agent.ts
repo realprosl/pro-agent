@@ -13,7 +13,7 @@ const noCall: PendingCall = { tool: "", args: "" };
 const noTexts: string[] = [];
 
 // Lo que enseña la pantalla va en señales: cada componente sigue solo lo que lee.
-/** idle | model | wait (espera para reintentar) | confirm | tool */
+/** idle | command (orden de un plugin) | model | wait (espera para reintentar) | confirm | tool */
 export const phase = signal<string>("idle");
 /** Lo escrito mientras trabajaba. */
 export const queue = signal<string[]>(noTexts);
@@ -303,6 +303,13 @@ function onToolDone(code: number, errors: string, timedOut: boolean): void {
   nextCall();
 }
 
+function runShell(command: string, seconds: number, onDone: (code: number, errors: string, timedOut: boolean) => void): void {
+  const argv: string[] = [];
+  for (const name of hiddenVariables()) { argv.push("-u"); argv.push(name); }
+  for (const part of ["/bin/sh", "-c", "exec 2>&1\n" + command]) argv.push(part);
+  runProcess("env", argv, "", seconds, onToolOutput, onDone);
+}
+
 // Ejecuta la llamada actual. Devuelve false si queda un proceso en marcha.
 function execute(): boolean {
   const name: string = callNames[callPos];
@@ -315,10 +322,7 @@ function execute(): boolean {
     const eol: number = rest.indexOf("\n");
     toolOutput = "";
     phase.set("tool");
-    const argv: string[] = [];
-    for (const name of hiddenVariables()) { argv.push("-u"); argv.push(name); }
-    for (const part of ["/bin/sh", "-c", "exec 2>&1\n" + rest.substring(eol + 1)]) argv.push(part);
-    runProcess("env", argv, "", parseInt(rest.substring(0, eol)), onToolOutput, onToolDone);
+    runShell(rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
     return false;
   }
   finishCall("error: respuesta del plugin no reconocida");
@@ -354,6 +358,24 @@ function nextCall(): void {
   startModel();
 }
 
+let taskDone: (code: number, output: string, cancelled: boolean) => void = (code: number, output: string, cancelled: boolean): void => {};
+
+// Ejecuta una orden de shell que no es del modelo (la pide una orden de un
+// plugin). `onDone` puede enviar un mensaje o lanzar otra.
+export function runTask(label: string, command: string, seconds: number, onDone: (code: number, output: string, cancelled: boolean) => void): void {
+  taskDone = onDone;
+  toolOutput = "";
+  pendingCall.set({ tool: label, args: "" });
+  phase.set("command");
+  runShell(command, seconds, (code: number, errors: string, timedOut: boolean): void => {
+    const output: string = toolOutput + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : "");
+    setIdle();
+    const done = taskDone;
+    done(timedOut && code == 0 ? 124 : code, cleanUtf8(output), false);
+    if (phase.peek() == "idle") nextQueued();
+  });
+}
+
 export function submit(text: string): void {
   if (phase.peek() != "idle") { queue.set([...queue.peek(), text]); return; }
   addEntry("user", text);
@@ -379,7 +401,8 @@ export function abort(): void {
   if (phase.peek() == "idle") return;
   waitId = waitId + 1;
   cancelProcess();
-  if (phase.peek() == "model" || phase.peek() == "wait") {
+  if (phase.peek() == "command") { const done = taskDone; done(-1, "", true); }
+  else if (phase.peek() == "model" || phase.peek() == "wait") {
     if (answer.length > 0 && compacting == false) keepAnswer();
   } else {
     while (callPos < callIds.length) {

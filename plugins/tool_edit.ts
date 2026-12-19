@@ -2,6 +2,7 @@
 // Argumento: JSON {"path", "oldText", "newText"}.
 import { readFileSync, writeFileSync } from "estatic:fs";
 import JSON from "estatic:json";
+import { line, field, chomp } from "../views";
 import { option } from "../common";
 import { realPath, resolveInside } from "../paths";
 
@@ -40,4 +41,13 @@ let root: string = ".";
   if (written.isOk() == false) return err<string>("no se puede escribir: " + args.path);
   const line: number = text.substring(0, at).split("\n").length;
   return ok("done\neditado " + args.path + " (línea " + numberToString(line) + ")");
+}
+
+// Lo que se enseña también al pedir permiso: no puede ocultar nada de la llamada.
+@dlexport("plugin_view") function view(surface: string, service: string, payload: string): Result<string> {
+  if (surface != "terminal") return ok("");
+  const path: string = field(payload, "path");
+  if (path.length == 0) return ok("");
+  const next: string = field(payload, "newText");
+  return ok(line("title", "edit " + path) + line("del", chomp(field(payload, "oldText"))) + (next.length > 0 ? line("add", chomp(next)) : ""));
 }

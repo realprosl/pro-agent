@@ -3,7 +3,7 @@ import { View, theme, Column, Row, Text } from "easy-tui/tui";
 import { wrapLines } from "../wrap";
 import { Entry } from "../state";
 import { expanded } from "../ui";
-import { Llamada } from "./llamada";
+import { Llamada, Vista } from "./vista";
 import { Recortado } from "./dibujo";
 
 export function Mensaje(entry: Entry, width: number): View {
@@ -11,6 +11,7 @@ export function Mensaje(entry: Entry, width: number): View {
   if (entry.kind == "user") return Usuario(value, width);
   if (entry.kind == "tool") return Herramienta(value, width);
   if (entry.kind == "result") return Resultado(value, width);
+  if (entry.kind == "command") return Orden(value, width);
   if (entry.kind == "error") return Text(wrapped(`error: ${value}`, width), { color: theme().danger });
   if (entry.kind == "info") return Text(wrapped(value, width), { color: theme().subtle, italic: true });
   return Text(wrapped(value, width));
@@ -40,6 +41,13 @@ function Herramienta(value: string, width: number): View {
     Row({ gap: 0 },
       Text("● ", { color: theme().accent }),
       Llamada(value.substring(0, space), value.substring(space + 1), width - 2)));
+}
+
+// Lo que responde una orden de un plugin: "servicio texto".
+function Orden(value: string, width: number): View {
+  const space: number = value.indexOf(" ");
+  const text: string = value.substring(space + 1);
+  return Vista(value.substring(0, space), text, text, width);
 }
 
 function Resultado(value: string, width: number): View {
