@@ -1,5 +1,5 @@
 """Prueba de extremo a extremo: teclea en pro-agent dentro de un pseudoterminal."""
-import fcntl, json, os, pty, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time
+import base64, fcntl, json, os, pty, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time
 
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 work = tempfile.mkdtemp(); home = tempfile.mkdtemp()
@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "skills"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "skills", "attach"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -247,7 +247,7 @@ put(home + "/bin/git", "#!/bin/sh\ncase \"$*\" in *lento*) sleep 31;; esac\nexec
 os.chmod(home + "/bin/git", 0o755)
 installed = os.path.join(home, ".pro-agent/skills")
 
-pid, fd, s = start(env={"PATH": home + "/bin:" + os.environ["PATH"]})
+pid, fd, s = start(env={"PATH": home + "/bin:" + os.environ["PATH"], "WAYLAND_DISPLAY": "x"})
 wait(fd, s, "herramientas:")
 send(fd, "sin skills\r"); wait(fd, s, "eco: sin skills"); time.sleep(1.0)
 check("sin skills no hay herramienta ni lista", "skill" not in tools() and "Skills:" not in system())
@@ -287,6 +287,61 @@ check("quita la skill", wait(fd, s, "Quitada saludo") and not os.path.exists(ins
 send(fd, "/skill install %s/skills/otra\r" % repo)
 check("instala desde una carpeta", wait(fd, s, "Instalada otra"), s)
 
+# Pegar y adjuntar.
+def paste(text): send(fd, "\x1b[200~" + text + "\x1b[201~")
+def content(user):
+    """Lo último que se envió del usuario: (texto, imágenes)."""
+    got = [m for m in last_request()["messages"] if m["role"] == "user"][-1]["content"]
+    if isinstance(got, str): return got, []
+    return got[0]["text"], [p["image_url"]["url"] for p in got[1:]]
+png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+url = "data:image/png;base64," + base64.b64encode(png).decode()
+with open(work + "/una foto.png", "wb") as f: f.write(png)
+put(work + "/notas.md", "contenido de las notas")
+with open(work + "/raro.bin", "wb") as f: f.write(b"\x00\xff\x01")
+paste("dictado largo\r\nsegunda línea\n"); time.sleep(0.3)
+check("pegar varias líneas no envía nada", wait(fd, s, "│ segunda línea") and "eco: dictado" not in s.text(), s)
+send(fd, "\r")
+check("y se mandan juntas", wait(fd, s, "eco: dictado largo") and content("")[0] == "dictado largo\nsegunda línea", s); time.sleep(1.0)
+paste(work.replace(" ", "\\ ") + "/una\\ foto.png")
+check("una imagen soltada en la ventana se adjunta", wait(fd, s, "▣ una foto.png"), s)
+send(fd, "qué es\r"); wait(fd, s, "eco: qué es")
+check("y llega al modelo", content("") == ("qué es", [url])); time.sleep(1.0)
+check("no deja el cuerpo de la petición en el disco", not [n for n in os.listdir(home + "/.pro-agent/tmp") if n.startswith("body")])
+paste("file://" + work + "/una%20foto.png"); send(fd, "\x18"); time.sleep(0.3)
+check("ctrl+x la quita", "ctrl+x quita" not in s.text() or wait(fd, s, "escribe una petición"), s)
+send(fd, "mira @notas.md, y avisa a @ana\r"); wait(fd, s, "eco: mira @notas.md")
+check("@ruta adjunta el archivo y lo demás es texto", content("")[0] == '<archivo nombre="notas.md">\ncontenido de las notas\n\n</archivo>\n\nmira @notas.md, y avisa a @ana' and content("")[1] == []); time.sleep(1.0)
+paste(work + "/notas.md")
+check("soltar un archivo lo escribe como @ruta", wait(fd, s, "│ @notas.md"), s); send(fd, "\x15")
+send(fd, "/attach raro.bin\r"); wait(fd, s, "▣ raro.bin"); send(fd, "\r"); wait(fd, s, "eco: Mira lo adjunto.")
+check("de un binario solo va la ruta", "archivo binario de 3 bytes en " in content("")[0]); time.sleep(1.0)
+paste("\n".join("línea %d" % i for i in range(40)))
+check("un texto enorme va como adjunto", wait(fd, s, "▣ texto pegado (40 líneas)"), s)
+send(fd, "resume\r"); wait(fd, s, "eco: resume")
+check("y entero", "línea 0\n" in content("")[0] and "línea 39" in content("")[0]); time.sleep(1.0)
+# El portapapeles: ctrl+v con un wl-paste de mentira.
+put(home + "/bin/wl-paste", "#!/bin/sh\ncase \"$1\" in --list-types) cat %s/types;; --type) cat %s/img;; *) printf 'texto dictado';; esac\n" % (home, home))
+os.chmod(home + "/bin/wl-paste", 0o755)
+put(home + "/types", "text/plain\nimage/png\n"); shutil.copyfile(work + "/una foto.png", home + "/img")
+send(fd, "\x16")
+check("ctrl+v pega una imagen del portapapeles", wait(fd, s, "▣ captura"), s)
+send(fd, "en cola no\r"); wait(fd, s, "eco: en cola no"); check("que llega al modelo", content("")[1] == [url]); time.sleep(1.0)
+put(home + "/types", "text/plain\n"); send(fd, "\x16")
+check("o el texto, si no hay imagen", wait(fd, s, "│ texto dictado"), s); send(fd, "\x15")
+send(fd, "/model ciego\r"); wait(fd, s, "modelo: ciego"); send(fd, "hola ciego\r")
+check("si el modelo no admite imágenes, avisa y sigue sin ellas", wait(fd, s, "eco: hola ciego", 15) and "rechazado el mensaje con imágenes" in s.text(), s)
+check("diciéndole al modelo lo que falta", "sin enviar: el modelo no admite imágenes" in json.dumps(last_request(), ensure_ascii=False)); time.sleep(1.0)
+send(fd, "/model fake\r"); wait(fd, s, "modelo: fake")
+send(fd, "lento\r"); wait(fd, s, "¿Permitir bash?")
+check("la llamada sale una vez al pedir permiso", s.text().count("$ sleep 30 &") == 1, s)
+paste("y\n"); time.sleep(0.5)
+check("pegar no contesta al permiso", "¿Permitir bash?" in s.text(), s)
+send(fd, "\x1b"); wait(fd, s, "cancelado")
+check("y la cancelada queda en la conversación", s.text().count("$ sleep 30 &") == 1, s)
+send(fd, "markdown\r"); wait(fd, s, "x = '**no**'")
+check("interpreta Markdown", "Un texto con negrita, código y 2*3*4." in s.text() and "• uno" in s.text() and "# Título" not in s.text() and "```" not in s.text(), s); time.sleep(1.0)
+
 # Plugins en caliente.
 hola = os.environ.get("HOLA")
 if hola:
@@ -320,9 +375,10 @@ close(pid, fd)
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))
 bad = b"hola \xff\xb1 fin"
-with open(os.path.join(folder, "9999999999999.log"), "wb") as f: f.write(b"user %d\n%s\n" % (len(bad), bad))
+with open(os.path.join(folder, "9999999999999.log"), "wb") as f: f.write(b"image 29\nfoto.png\nimage/png\n/no/existe\nuser %d\n%s\n" % (len(bad), bad))
 pid, fd, s = start("--continue")
 wait(fd, s, "sesión recuperada")
+check("y enseña lo que llevaba adjunto", "▣ foto.png" in s.text(), s)
 send(fd, "sanada\r")
 check("recupera una sesión con bytes no válidos", wait(fd, s, "eco: sanada"), s)
 close(pid, fd)

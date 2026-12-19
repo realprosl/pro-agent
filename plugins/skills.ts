@@ -2,6 +2,7 @@
 //
 //   prompt:skills   la lista (nombre y descripción) para el prompt del sistema
 //   tool:skill      JSON {"name", "file"?, "offset"?} -> las instrucciones, o un fichero suyo
+//   start:skills    cuáles hay, para la pantalla de inicio
 //   command:skill   /skill: ver, instalar, quitar y usar
 //
 // El formato está en skills/format.ts, las carpetas en skills/store.ts y la
@@ -23,7 +24,7 @@ const maxCatalog: number = 16000;
 const maxFile: number = 4194304;
 let cloned: string = "";   // la copia del repositorio mientras se instala
 
-@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill\ntool:skill: carga las instrucciones de una skill"; }
+@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill,start:skills\ntool:skill: carga las instrucciones de una skill"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   const root: string = realPath(option(options, "tool_root", "."));
@@ -134,6 +135,10 @@ function command(payload: string): Result<string> {
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service == "prompt:skills") return ok(catalog());
+  if (service == "start:skills") {
+    const names: string[] = scan().skills.map((s: Skill): string => s.name);
+    return ok(names.length == 0 ? "skills: ninguna (/skill install usuario/repo)" : "skills: " + names.join(", "));
+  }
   if (service == "tool:skill") return load(payload);
   if (service == "command:skill") return command(payload);
   return err<string>("servicio desconocido: " + service);

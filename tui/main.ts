@@ -1,7 +1,8 @@
 // pro-agent: agente de programación en la terminal (estilo Pi) sobre easy-tui.
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
-import { mount } from "easy-tui/tui";
+import { mount, setTheme, darkTheme, Theme, Color } from "easy-tui/tui";
+import { line } from "../views";
 import { argument, argumentCount, exitProcess } from "estatic:process";
 import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
@@ -9,7 +10,7 @@ import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./componentes/estado";
-import { loadConfig, basePrompt, allowAll, toolNames, selectModel } from "./registry";
+import { loadConfig, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
 import { openSessions, newSession, resumeSession, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
 import { checkDeadline } from "./proc";
@@ -60,7 +61,13 @@ setProject(cwd);
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
 if (resume && resumeSession(system)) addEntry("info", "sesión recuperada");
 else newSession(system);
-addEntry("info", `pro-agent · herramientas: ${toolNames()} · /help`);
+// El inicio: qué se puede hacer desde aquí.
+const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
+addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
 
 setInterval(() => { checkDeadline(); }, 200);
+// El gris de las pistas y los bordes de easy-tui casi no se lee en un terminal oscuro.
+const ours: Theme = darkTheme;
+ours.subtle = Color.SLATE_500;
+setTheme(ours);
 mount(App);

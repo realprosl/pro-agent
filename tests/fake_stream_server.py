@@ -44,6 +44,14 @@ class Handler(BaseHTTPRequestHandler):
                                       for m in messages):
             self.send_response(400); self.end_headers()
             self.wfile.write(b'{"error":{"message":"falta reasoning_content"}}'); return
+        parts = [p for m in messages if isinstance(m["content"], list) for p in m["content"]]
+        if request["model"] == "ciego" and any(p["type"] == "image_url" for p in parts):
+            self.send_response(400); self.end_headers()
+            self.wfile.write(b'{"error":{"message":"This model does not support image"}}'); return
+        # Solo interesa el texto que se escribe, que va al final.
+        for m in messages:
+            if isinstance(m["content"], list): m["content"] = m["content"][0]["text"]
+            if m["role"] == "user": m["content"] = m["content"].split("</archivo>\n\n")[-1].split("imágenes]\n")[-1]
         users = [m["content"] for m in messages if m["role"] == "user"]
         last_user = users[-1]
         last = messages[-1]
@@ -92,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
             events = call(0, "s%d" % done, "skill", steps[done // 2]) if done // 2 < len(steps) else text("skill usada")
         elif last_user.startswith("di hola"):
             events = call(0, "h1", "hola", {}) if last["role"] == "user" else text("saludado")
+        elif last_user == "markdown":
+            events = text("# Título\n\nUn texto con **negrita**, `código` y 2*3*4.\n\n- uno\n- dos\n\n```py\nx = '**no**'\n```\n")
         else: events = text("eco: " + last_user) + finish("stop")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

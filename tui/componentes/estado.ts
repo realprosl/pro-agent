@@ -27,5 +27,5 @@ export function Estado(): View {
 export function Pie(): View {
   const [width, height] = useTerminalSize();
   return Column({ width: width },
-    Text(`${project} · ${modelName.get()} · ↑${tokensIn.get()} ↓${tokensOut.get()} tokens`, { color: theme().subtle }));
+    Text(`${project} · ${modelName.get()} · ↑${tokensIn.get()} ↓${tokensOut.get()} tokens`, { color: theme().muted }));
 }

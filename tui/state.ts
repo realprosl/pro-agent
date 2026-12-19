@@ -92,6 +92,7 @@ export function resumeSession(systemPrompt: string): boolean {
   // Una sesión cortada a medias puede dejar llamadas sin respuesta: la API las
   // rechaza, así que se contestan como interrumpidas.
   const open: string[] = [];
+  let files: string[] = [];
   for (let i = 0; i < oldRoles.length; i++) {
     const role: string = oldRoles[i];
     const content: string = cleanUtf8(oldContents[i]);
@@ -102,7 +103,12 @@ export function resumeSession(systemPrompt: string): boolean {
     }
     pushRecord(role, content);
     if (role == "call") open.push(content.split("\n")[0]);
-    if (role == "user") addEntry("user", content);
+    if (role == "image" || role == "file") files.push(content.split("\n")[0]);
+    if (role == "user") {
+      addEntry("user", content);
+      for (const name of files) addEntry("attachment", name);
+      files = [];
+    }
     if (role == "assistant" && content.length > 0) addEntry("assistant", content);
     if (role == "call") { const p: string[] = content.split("\n"); addEntry("tool", p[1] + " " + p.slice(2).join(" ")); }
     if (role == "tool") addEntry("result", content.substring(content.indexOf("\n") + 1));

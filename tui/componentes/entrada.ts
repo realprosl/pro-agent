@@ -1,22 +1,22 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, theme, useSignal, useKey, useTerminalSize, Box, Column, Row, Text, TextInput } from "easy-tui/tui";
+import { View, theme, useSignal, useKey, usePaste, useTerminalSize, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
 import { Margen } from "./icono";
 import { runCommand } from "../commands";
 import { submit } from "../agent";
-import { draft, scroll } from "../ui";
+import { Attachment, attached, askInput, dropLastAttachment, takeAttachments } from "../attachments";
+import { above, draft, scroll, insertText } from "../ui";
 
 const noLines: string[] = [];
 
 export function Entrada(): View {
   const [width, height] = useTerminalSize();
-  const pending = useSignal<string[]>(noLines);
   const history = useSignal<string[]>(noLines);
   const position = useSignal<number>(0);
 
   // Pasa lo escrito a las líneas de arriba y vacía el campo.
   const newLine = (line: string) => {
-    pending.set([...pending.peek(), line]);
+    above.set([...above.peek(), line]);
     draft.set("");
   };
   const send = (typed: string) => {
@@ -24,15 +24,15 @@ export function Entrada(): View {
       newLine(typed.substring(0, typed.length - 1));
       return;
     }
-    const all: string = [...pending.peek(), typed].join("\n");
-    if (all.trim().length == 0) return;
+    const all: string = [...above.peek(), typed].join("\n");
+    if (all.trim().length == 0 && attached.peek().length == 0) return;
     history.set([...history.peek(), typed]);
     position.set(history.peek().length);
-    pending.set(noLines);
+    above.set(noLines);
     draft.set("");
     scroll.set(0);
     if (all.startsWith("/")) runCommand(all.trim());
-    else submit(all);
+    else submit(all.trim().length == 0 ? "Mira lo adjunto." : all, takeAttachments(all));
   };
   const recall = (delta: number) => {
     const past: string[] = history.peek();
@@ -48,10 +48,29 @@ export function Entrada(): View {
   useKey("alt+\r", () => { newLine(draft.peek()); });
   useKey("alt+\n", () => { newLine(draft.peek()); });
 
+  // Lo pegado: primero el plugin (¿una ruta?, ¿un texto enorme?); si tiene varias
+  // líneas, aquí; y si no, el campo lo mete donde esté el cursor.
+  usePaste((text: string): boolean => {
+    if (askInput("input:paste", text)) return true;
+    if (text.trimEnd().includes("\n") == false) return false;
+    insertText(text);
+    return true;
+  });
+  useKey("ctrl+v", () => { askInput("input:clipboard", ""); });
+  useKey("ctrl+x", () => { dropLastAttachment(); });
+
   return Column({ width: width },
-    ...pending.get().map((line: string): View => Text(`  ${line}`, { color: theme().subtle })),
+    Adjuntos(attached.get()),
+    ...above.get().map((line: string): View => Text(`  ${line}`, { color: theme().muted })),
     Row({ gap: 0, valign: "middle" },
       Margen(),
       Box({ width: width - 3, focused: true },
         TextInput({ bind: draft, onSubmit: send, width: width - 7, placeholder: "escribe una petición o /help" }))));
+}
+
+function Adjuntos(files: Attachment[]): View {
+  if (files.length == 0) return Empty();
+  return Column({},
+    ...files.map((file: Attachment): View => Text(`  ▣ ${file.name}`, { color: theme().accent })),
+    Text("    ctrl+x quita el último", { color: theme().muted }));
 }

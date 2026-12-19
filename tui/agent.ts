@@ -7,16 +7,17 @@ import { addEntry, appendToLast, dropLast, pushRecord, transcript, newSession, c
 import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables } from "./registry";
 import { runProcess, cancelProcess } from "./proc";
 import { draft } from "./ui";
+import { Attachment, Message, attached } from "./attachments";
 
 export interface PendingCall { tool: string; args: string; }
 const noCall: PendingCall = { tool: "", args: "" };
-const noTexts: string[] = [];
+const noMessages: Message[] = [];
 
 // Lo que enseña la pantalla va en señales: cada componente sigue solo lo que lee.
 /** idle | command (orden de un plugin) | model | wait (espera para reintentar) | confirm | tool */
 export const phase = signal<string>("idle");
 /** Lo escrito mientras trabajaba. */
-export const queue = signal<string[]>(noTexts);
+export const queue = signal<Message[]>(noMessages);
 /** La llamada por la que se pregunta o que se está ejecutando. */
 export const pendingCall = signal<PendingCall>(noCall);
 /** Qué reintento viene y cuándo. */
@@ -118,6 +119,8 @@ function handleLine(line: string): void {
       retryAfter = parseInt(numbers[1]);
     } else if (kind == "finish") {
       finishReason = value;
+    } else if (kind == "notice") {
+      addEntry("info", value);
     } else if (kind == "retry") {
       busy = true;
     } else if (kind == "done") {
@@ -199,26 +202,35 @@ function waitAndRetry(): void {
 
 // Devuelve a la entrada lo que quedaba en cola, delante de lo que se esté escribiendo.
 function returnQueue(): void {
-  const texts: string[] = [...queue.peek()];
+  const texts: string[] = queue.peek().map((m: Message): string => m.text);
   if (texts.length == 0) return;
-  queue.set(noTexts);
+  for (const m of queue.peek()) attached.set([...attached.peek(), ...m.files]);
+  queue.set(noMessages);
   if (draft.peek().length > 0) texts.push(draft.peek());
   draft.set(texts.join(" "));
 }
 
-function takeQueued(): string {
-  const texts: string[] = queue.peek();
-  queue.set(texts.slice(1));
-  return texts[0];
+function takeQueued(): Message {
+  const messages: Message[] = queue.peek();
+  queue.set(messages.slice(1));
+  return messages[0];
+}
+
+// Un mensaje del usuario: lo adjunto va delante en el historial (ver llm_openai.ts).
+function userMessage(message: Message): void {
+  addEntry("user", message.text);
+  for (const file of message.files) {
+    addEntry("attachment", file.name);
+    pushRecord(file.kind, file.content);
+  }
+  pushRecord("user", message.text);
+  steps = 0;
 }
 
 // Atiende el primer mensaje que se escribió mientras trabajaba.
 function nextQueued(): void {
   if (queue.peek().length == 0) { setIdle(); return; }
-  const text: string = takeQueued();
-  addEntry("user", text);
-  pushRecord("user", text);
-  steps = 0;
+  userMessage(takeQueued());
   startModel();
 }
 
@@ -329,8 +341,9 @@ function execute(): boolean {
   return true;
 }
 
+function showCall(): void { addEntry("tool", `${callNames[callPos]} ${callArgs[callPos]}`); }
+
 function describeCall(): void {
-  addEntry("tool", `${callNames[callPos]} ${callArgs[callPos]}`);
   pendingCall.set({ tool: callNames[callPos], args: callArgs[callPos] });
 }
 
@@ -342,19 +355,16 @@ function nextCall(): void {
   while (callPos < callIds.length) {
     describeCall();
     if (callPos == cutCall) {
+      showCall();
       finishCall("error: la llamada llegó incompleta (límite de tokens) y no se ha ejecutado; repítela en partes más pequeñas");
       continue;
     }
-    if (mustAsk()) { phase.set("confirm"); return; }
+    if (mustAsk()) { phase.set("confirm"); return; }   // se ve en la pregunta
+    showCall();
     if (execute() == false) return;
   }
   // Lo escrito mientras tanto entra antes de la siguiente respuesta.
-  while (queue.peek().length > 0) {
-    const text: string = takeQueued();
-    addEntry("user", text);
-    pushRecord("user", text);
-    steps = 0;
-  }
+  while (queue.peek().length > 0) userMessage(takeQueued());
   startModel();
 }
 
@@ -376,17 +386,17 @@ export function runTask(label: string, command: string, seconds: number, onDone:
   });
 }
 
-export function submit(text: string): void {
-  if (phase.peek() != "idle") { queue.set([...queue.peek(), text]); return; }
-  addEntry("user", text);
-  pushRecord("user", text);
-  steps = 0;
+export function submit(text: string, files: Attachment[]): void {
+  const message: Message = { text: text, files: files };
+  if (phase.peek() != "idle") { queue.set([...queue.peek(), message]); return; }
+  userMessage(message);
   startModel();
 }
 
 // Respuesta a "¿ejecutar?": "y" sí, "a" siempre en esta sesión, "n" no.
 export function answerConfirmation(choice: string): void {
   if (phase.peek() != "confirm") return;
+  showCall();
   if (choice == "n") {
     finishCall("el usuario no ha permitido ejecutarlo");
     nextCall();
@@ -405,6 +415,7 @@ export function abort(): void {
   else if (phase.peek() == "model" || phase.peek() == "wait") {
     if (answer.length > 0 && compacting == false) keepAnswer();
   } else {
+    if (phase.peek() == "confirm") showCall();
     while (callPos < callIds.length) {
       pushRecord("tool", callIds[callPos] + "\ncancelado por el usuario");
       callPos = callPos + 1;

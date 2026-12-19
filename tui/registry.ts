@@ -3,6 +3,7 @@ import { readFileSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-tui/tui";
+import { line } from "../views";
 import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
 interface Plugin { name: string; path: string; handle: number; services: string[]; }
@@ -48,6 +49,16 @@ export function promptSections(): string {
   for (const name of servicesOf("prompt:")) {
     const text = callService("prompt:" + name, "");
     if (text.isOk() && text.value().length > 0) out = out + "\n\n" + text.value();
+  }
+  return out;
+}
+
+// Lo que los plugins quieren enseñar al arrancar (servicios "start:…"), una línea cada uno.
+export function startLines(): string[] {
+  const out: string[] = [];
+  for (const name of servicesOf("start:")) {
+    const text = callService("start:" + name, "");
+    if (text.isOk() && text.value().length > 0) out.push(text.value());
   }
   return out;
 }
@@ -155,7 +166,7 @@ export function removePlugin(name: string): Result<string, string> {
 }
 
 export function pluginList(): string {
-  return plugins.map((p: Plugin): string => p.name + (hasView(p.handle) ? " (con vista)" : "") + ": " + p.services.join(", ")).join("\n");
+  return plugins.map((p: Plugin): string => line("title", p.name) + line("dim", p.services.join(", ") + (hasView(p.handle) ? " · con vista" : ""))).join("");
 }
 
 // `path` debe ser absoluta: las rutas de los plugins son relativas a su carpeta.
