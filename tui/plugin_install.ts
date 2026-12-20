@@ -49,6 +49,14 @@ function validName(name: string): boolean {
 // Las fuentes de pro-agent, junto al ejecutable: las ayudas que importan los plugins.
 function sources(): string { return dirname(dirname(subagentProgram()[0])); }
 
+// El easy-tui de pro-agent, para los plugins con panel; si el suyo trae otro, manda ese.
+function easyTui(folder: string): string {
+  const own = readFileSync(folder + "/estatic.config.json");
+  if (own.isOk() && own.value().includes("easy-tui")) return "";
+  const found: string[] = list("find", [sources() + "/.build/deps", "-maxdepth", "1", "-name", "easy-tui@*"]);
+  return found.length == 0 ? "" : " --alias easy-tui " + shellQuote(found[0]);
+}
+
 export function installPlugin(text: string): void {
   const usage: string = "uso: /plugin install <usuario/repo | url | carpeta> [nombre]";
   const parsed = parseRequest(text, usage);
@@ -117,7 +125,7 @@ export function discardInstall(): void {
 
 export function confirmInstall(): void {
   if (pending.name.length == 0) { addEntry("error", "no hay ninguna instalación pendiente"); return; }
-  const order: string = "cd " + shellQuote(pending.folder) + " && { [ ! -f estatic.config.json ] || etsc install; } && etsc build " + shellQuote(pending.file) + " --shared --no-progress --alias pro-agent " + shellQuote(sources()) + " --binary " + shellQuote(draft() + "/plugin.so");
+  const order: string = "cd " + shellQuote(pending.folder) + " && { [ ! -f estatic.config.json ] || etsc install; } && etsc build " + shellQuote(pending.file) + " --shared --no-progress --alias pro-agent " + shellQuote(sources()) + easyTui(pending.folder) + " --binary " + shellQuote(draft() + "/plugin.so");
   runTask("/plugin install", order, 900, (code: number, output: string, cancelled: boolean): void => {
     if (cancelled) { forget(); return; }
     if (code != 0 || existsSync(draft() + "/plugin.so") == false) { stop("no compila:\n" + output.trim()); return; }

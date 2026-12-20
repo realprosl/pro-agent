@@ -1,5 +1,8 @@
-// La barra de la derecha: un componente por cada agente encargado, uno debajo de otro.
+// La barra de la derecha: los paneles de los plugins y, debajo, un componente por cada agente
+// encargado, uno debajo de otro.
 import { View, Color, component, theme, useTerminalSize, Box, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
+import { Paneles } from "./paneles";
+import { panelRows } from "../panels";
 import { Subagent, subagents, sidebarWidth, minWidth } from "../subagents";
 import { clean, wrapLines } from "../wrap";
 
@@ -10,12 +13,14 @@ export function BarraLateral(): View {
   const width: number = sidebarWidth(columns);
   if (width == 0) return Empty();
   const all: Subagent[] = subagents.get();
+  const room: number = Math.max(smallRows + 1, rows - panelRows("right"));
   // Los que caben, contando con la línea que dice cuántos faltan.
-  const shown: Subagent[] = all.slice(-Math.max(1, Math.floor((rows - 1) / smallRows)));
+  const shown: Subagent[] = all.slice(-Math.max(1, Math.floor((room - 1) / smallRows)));
   const hidden: number = all.length - shown.length;
   const last: number = shown.length - 1;
-  const rest: number = rows - 1 - last * smallRows;      // el último, que es el que trabaja, se queda el resto
+  const rest: number = room - 1 - last * smallRows;      // el último, que es el que trabaja, se queda el resto
   return Column({ width: width },
+    Paneles("right", width),
     hidden > 0 ? Text(`… ${hidden} ${hidden == 1 ? "agente" : "agentes"} antes`, { color: theme().muted }) : Empty(),
     ...shown.map((agent: Subagent, i: number): View => component(`${agent.id}`, () => Subagente(agent, width, i == last ? rest : smallRows))));
 }

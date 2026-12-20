@@ -37,3 +37,33 @@ export function wrapLines(value: string, width: number): string[] {
   }
   return out;
 }
+
+// Las líneas que ha pintado un plugin: se conservan los colores ("ESC[…m") y se quita lo
+// demás, que podría mover el cursor o cambiar el terminal.
+export function cleanBuffer(text: string): string {
+  let out: string = "";
+  let i: number = 0;
+  while (i < text.length) {
+    const c: number = text.charCodeAt(i);
+    if (c == 27) {
+      let end: number = i + 1;
+      if (text.substring(end, end + 1) == "[") {
+        end = end + 1;
+        while (end < text.length && (text.charCodeAt(end) < 64 || text.charCodeAt(end) > 126)) end = end + 1;
+        if (text.substring(end, end + 1) == "m") out = out + text.substring(i, end + 1);
+        end = end + 1;
+      }
+      i = end;
+      continue;
+    }
+    // Los controles C1 en UTF-8 (C2 80 a C2 9F) hacen lo mismo que ESC.
+    if (c == 194 && i + 1 < text.length && text.charCodeAt(i + 1) < 160) { i = i + 2; continue; }
+    let end: number = i + 1;
+    if (c == 10 || (c >= 32 && c != 127)) {
+      while (end < text.length && text.charCodeAt(end) >= 32 && text.charCodeAt(end) != 127 && text.charCodeAt(end) != 194) end = end + 1;
+      out = out + text.substring(i, end);
+    }
+    i = end;
+  }
+  return out;
+}

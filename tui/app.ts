@@ -1,10 +1,11 @@
 // El componente raíz: reparte la pantalla y sus atajos generales.
-import { View, component, keepAlive, useKey, useTerminalSize, useUnmount, Column, Row } from "easy-tui/tui";
+import { View, component, keepAlive, useKey, useTerminalSize, useUnmount, Column, Layers, Row } from "easy-tui/tui";
 import { Marco } from "./componentes/dibujo";
 import { Conversacion } from "./componentes/conversacion";
 import { Permiso } from "./componentes/permiso";
 import { Eleccion } from "./componentes/eleccion";
 import { Entrada } from "./componentes/entrada";
+import { Paneles, Reparto, Ventana } from "./componentes/paneles";
 import { BarraLateral, SubagenteEstrecho } from "./componentes/subagentes";
 import { Estado, Pie } from "./componentes/estado";
 import { abort, phase } from "./agent";
@@ -33,15 +34,19 @@ export function App(): View {
   });
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
 
-  return Row({ gap: 1 },
-    Marco({ width: width, height: height, scroll: scroll.get() },
-      component("conversacion", Conversacion),
-      Column({ width: width },
-        component("encargo", SubagenteEstrecho),
-        component("estado", Estado),
-        component("abajo", Abajo),
-        component("pie", Pie))),
-    component("subagentes", BarraLateral));
+  return Layers(
+    Row({ gap: 1 },
+      Marco({ width: width, height: height, scroll: scroll.get() },
+        component("conversacion", Conversacion),
+        Column({ width: width },
+          component("reparto", Reparto),
+          component("paneles", () => Paneles("bottom", width)),
+          component("encargo", SubagenteEstrecho),
+          component("estado", Estado),
+          component("abajo", Abajo),
+          component("pie", Pie))),
+      component("subagentes", BarraLateral)),
+    component("ventana", Ventana));
 }
 
 // La pregunta de permiso, una lista para elegir o el recuadro para escribir. La entrada usa keepAlive

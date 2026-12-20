@@ -12,6 +12,7 @@ import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./ui";
 import { bootPlugins } from "./actions";
+import { syncPanels } from "./panels";
 import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled } from "./registry";
 import { setUnattended } from "./agent";
 import { setSelf } from "./subagent";
@@ -146,6 +147,7 @@ else {
   ours.subtle = Color.SLATE_500;
   setTheme(ours);
   const all: string[] = [];
+  syncPanels();
   bootPlugins(all);
   mount(App);
 }
