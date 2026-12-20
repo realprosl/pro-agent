@@ -31,7 +31,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
 
-Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
+Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/models`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
 añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
@@ -59,6 +59,26 @@ Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos genera
 sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
+
+## Modelos
+
+El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambiar de uno a otro:
+
+```
+/models add flash  model=deepseek-flash url=https://api.deepseek.com key=DEEPSEEK_API_KEY context=1000000
+/models add local  model=qwen3 url=http://localhost:11434/v1
+/model                       elegir con las flechas (también /models)
+/model local                 cambiar directamente, sin perder la conversación
+/models default flash        con cuál se empieza
+/models remove local
+```
+
+- Al abrir: `pro-agent --model local` (vale también con `-p`). `pro-agent --models` enseña los guardados.
+- `key` es el **nombre** de la variable de entorno donde está la clave, nunca la clave; sin `key`, no se manda ninguna.
+  `bash` no ve esas variables. Sin `url` se usa el proveedor de la configuración. También vale `thinking=off`.
+- `base` es el de `tui.conf`, o el de las variables `OPENAI_*`, que mandan sobre el de por defecto.
+- Con un nombre que no está guardado, `/model` y `--model` cambian solo el modelo y siguen con el mismo proveedor.
+- Los agentes encargados usan el mismo modelo que tú. Todo está en `~/.pro-agent/models`, un modelo por línea.
 
 ## Permisos
 
@@ -240,10 +260,11 @@ con `@dlexport`:
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
-  responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>` o `exec\n<segundos>\n<orden>`.
-- El modelo ofrece `llm:request`, `llm:event` y `llm:model` (ver `plugins/llm_openai.ts`; sus registros `usage` y
+  responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `choose\n<título>\n<registros option>` (una lista para elegir; ver
+  `tui/choice.ts`) o `exec\n<segundos>\n<orden>`.
+- El modelo ofrece `llm:request`, `llm:event`, `llm:model` y, para admitir modelos guardados, `llm:use` (ver `plugins/llm_openai.ts`; sus registros `usage` y
   `quota` alimentan el pie). Si ofrece
-  `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`.
+  `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`; cualquier plugin puede añadir otras con `secrets:<nombre>`.
 - Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
   se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con
   registros: `start` ejecuta su servicio `worker:<nombre>` en otro proceso, `run` una orden, `stop` lo para, y

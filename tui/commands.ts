@@ -16,9 +16,11 @@ export function runCommand(line: string): void {
     return;
   }
   if (name == "/tools") { addEntry("info", `herramientas: ${toolNames()}`); return; }
+  // Sin nombre, a elegir.
+  if (name == "/model" && argument.length == 0 && phase.peek() == "idle" && hasCommand("models")) { runPlugin("models", ""); return; }
   if (name == "/model") {
     const model = selectModel(argument);
-    addEntry("info", model.isOk() ? `modelo: ${model.value()}` : model.error());
+    addEntry(model.isOk() ? "info" : "error", model.isOk() ? `modelo: ${model.value()}` : model.error());
     return;
   }
   if (phase.peek() != "idle") { addEntry("info", "espera a que termine (o pulsa esc)"); return; }

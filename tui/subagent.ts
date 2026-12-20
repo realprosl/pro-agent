@@ -3,7 +3,7 @@
 // (--progress) y aquí se ve según llega.
 import JSON from "estatic:json";
 import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber } from "estatic:json";
-import { modelName } from "./registry";
+import { chosenModels } from "./registry";
 import { addSpent } from "./usage";
 import { addSubagent, logSubagent, closeSubagent } from "./subagents";
 import { report } from "./progress";
@@ -18,7 +18,8 @@ export function subagentProgram(): string[] { return [program, "--config", confi
 
 // Para ejecutarlo con env; la petición va por la entrada.
 export function subagentArgs(): string[] {
-  return ["PRO_AGENT_CHILD=1", program, "--config", config, "--model", modelName.peek(), "--no-session", "--json", "--progress", "-p", "-"];
+  const models: string[] = chosenModels().flatMap((name: string): string[] => ["--model", name]);
+  return ["PRO_AGENT_CHILD=1", program, "--config", config, ...models, "--no-session", "--json", "--progress", "-p", "-"];
 }
 
 function text(root: constRef<JsonValue>, name: string): string {

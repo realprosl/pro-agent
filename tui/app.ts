@@ -3,6 +3,7 @@ import { View, component, keepAlive, useKey, useTerminalSize, useUnmount, Column
 import { Marco } from "./componentes/dibujo";
 import { Conversacion } from "./componentes/conversacion";
 import { Permiso } from "./componentes/permiso";
+import { Eleccion } from "./componentes/eleccion";
 import { Entrada } from "./componentes/entrada";
 import { BarraLateral, SubagenteEstrecho } from "./componentes/subagentes";
 import { Estado, Pie } from "./componentes/estado";
@@ -10,6 +11,7 @@ import { abort, phase } from "./agent";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
+import { options, closeChoice } from "./choice";
 import { pluginKeys } from "./registry";
 import { scroll, expanded } from "./ui";
 import { sidebar, useMainWidth } from "./subagents";
@@ -24,7 +26,7 @@ export function App(): View {
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
   // Primero, lo que tenga entre manos un plugin.
-  useKey("escape", () => { if (ask("key:escape", "") == false) abort(); });
+  useKey("escape", () => { if (closeChoice() == false && ask("key:escape", "") == false) abort(); });
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
 
   return Row({ gap: 1 },
@@ -38,8 +40,9 @@ export function App(): View {
     component("subagentes", BarraLateral));
 }
 
-// La pregunta de permiso o el recuadro para escribir. La entrada usa keepAlive
+// La pregunta de permiso, una lista para elegir o el recuadro para escribir. La entrada usa keepAlive
 // para conservar el historial mientras se pregunta.
 function Abajo(): View {
+  if (options.get().length > 0 && phase.get() != "confirm") return component("eleccion", Eleccion);
   return phase.get() == "confirm" ? component("permiso", Permiso) : keepAlive("entrada", Entrada);
 }
