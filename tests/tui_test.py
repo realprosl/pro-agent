@@ -629,6 +629,60 @@ check("el agente encargado responde con su conclusión", results(script(["agent"
 check("no puede encargar a otro ni ve esta conversación", nested and "agent" not in [t["function"]["name"] for t in nested[0]["tools"]] and len(nested[0]["messages"]) == 2)
 check("y lo que gasta se suma", data["input_tokens"] == 33)
 
+# --progress: lo que va haciendo, según ocurre.
+def steps(out): return [json.loads(l) for l in out.splitlines()]
+def joined(events, kind): return "".join(e["text"] for e in events if e["type"] == kind)
+put(work + "/pista.txt", "una pista\n")
+look = script(["read", {"path": "pista.txt"}])
+r = run("--progress", "--json", "-p", look); ev = steps(r.stdout)
+check("--progress --json cuenta cada paso", [e["type"] for e in ev if e["type"] in ("tool", "tool_result", "result")] == ["tool", "tool_result", "result"] and ev[-1]["type"] == "result")
+check("con el razonamiento y el texto a trozos", joined(ev, "reasoning") == "pienso un rato" * 2 and joined(ev, "text") == ev[-1]["result"] == "guion acabado")
+check("y las herramientas con sus argumentos", [(e["tool"], json.loads(e["args"])) for e in ev if e["type"] == "tool"] == [("read", {"path": "pista.txt"})] and "una pista" in joined(ev, "tool_result"))
+r = run("--progress", "-p", look)
+check("--progress sin --json se puede leer", r.returncode == 0 and r.stderr == "" and r.stdout.startswith("~ pienso un rato\n● ") and "  │ una pista" in r.stdout and r.stdout.endswith("\nguion acabado\n"))
+r = run("-p", look); check("sin --progress solo sale la respuesta", r.stdout == "guion acabado\n")
+r = run("--progress", "--json", "-p", script(["agent", {"prompt": look}])); ev = steps(r.stdout); inner = [e["event"] for e in ev if e["type"] == "agent"]
+check("y enseña lo que hace un agente encargado", [e["tool"] for e in inner if e["type"] == "tool"] == ["read"] and joined(inner, "text") == "guion acabado" and all(e["type"] != "result" for e in inner))
+check("sin meterlo en la conversación", results(script(["agent", {"prompt": look}]))[-1] == "guion acabado" and joined(ev, "tool_result") == "guion acabado")
+r = run("--progress", "-p", script(["agent", {"prompt": look}])); check("con margen en el texto", "\n    ~ pienso un rato\n" in r.stdout and "\n      │ una pista" in r.stdout)
+r = run("--progress", "--json", "-p", "caida"); ev = steps(r.stdout)
+check("avisa de los reintentos y del error", r.returncode == 1 and any(e["type"] == "retry" for e in ev) and any(e["type"] == "error" for e in ev) and "servidor saturado" in ev[-1]["error"])
+r = run("--progress", "--json", "-p", "corte-p"); ev = steps(r.stdout); cut = [e["type"] for e in ev].index("retry")
+check("tras un corte, lo repetido llega después de retry", joined(ev[cut:], "text") == ev[-1]["result"] == "eco: corte-p")
+argv = [here + "/build/pro-agent", "--config", conf, "--allow", "bash", "--progress", "--json", "-p"]
+environ = {**os.environ, "HOME": home, "DEEPSEEK_API_KEY": "test-key"}
+live = subprocess.Popen([*argv, script(["bash", {"command": "sleep 34"}])], cwd=work, env=environ, stdout=subprocess.PIPE, text=True)
+for l in live.stdout:
+    if json.loads(l)["type"] == "tool": break
+check("el progreso llega mientras trabaja", live.poll() is None)
+live.kill(); live.wait(); live.stdout.close(); subprocess.run(["pkill", "-fx", "sleep 34"])
+gone_reader = subprocess.Popen([*argv, script(["bash", {"command": "sleep 1"}], ["bash", {"command": "touch nadie-mira.txt; sleep 1"}], ["bash", {"command": "touch nadie-mira-2.txt"}])], cwd=work, env=environ, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+gone_reader.stdout.readline(); gone_reader.stdout.close()
+try: code = gone_reader.wait(15)
+except subprocess.TimeoutExpired: code = 0; gone_reader.kill()
+check("si nadie lee, se para", code != 0 and not os.path.exists(work + "/nadie-mira.txt"))
+
+# La barra de agentes.
+side = lambda: [row[:30] for row in s.text().split("\n")]
+def panel(title): return next((i for i, row in enumerate(side()) if row.startswith("╭") and title in row), -1)
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+check("sin agentes no hay barra", side()[-5].startswith("╭") or "╭" not in "".join(side()[:20]), s)
+send(fd, script(["agent", {"prompt": "busca la primera"}], ["agent", {"prompt": look}]) + "\r")
+check("los agentes salen a la izquierda, uno debajo de otro", wait(fd, s, "guion acabado") and settle(lambda: wait(fd, s, "✓ terminado · 1", 1)) and 0 == panel("busca la") < panel("guion [["), s)
+check("cada uno con lo suyo", "eco: busca la primera" in "".join(side()[:panel("guion [[")]).replace(" │", "") and any("una pista" in row for row in side()[panel("guion [["):]), s)
+check("y la conversación, a la derecha", any("│ guion acabado" in row[31:] for row in s.text().split("\n")), s)
+send(fd, "\x02"); check("ctrl+b la oculta", settle(lambda: not wait(fd, s, "terminado", 0.2)), s)
+send(fd, "\x02"); check("y la vuelve a enseñar", wait(fd, s, "✓ terminado"), s)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, 70, 0, 0)); check("en una terminal estrecha no hay barra", settle(lambda: not wait(fd, s, "terminado", 0.2)), s)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0)); wait(fd, s, "✓ terminado")
+send(fd, script(*[["agent", {"prompt": "busca %d" % n}] for n in range(5)]) + "\r")
+check("si no caben, quita los más antiguos", wait(fd, s, "3 agentes antes") and wait(fd, s, "busca 4") and settle(lambda: not wait(fd, s, "trabajando", 0.2)) and panel("busca 0") < 0 < panel("busca 4"), s)
+send(fd, "/clear\r"); check("/clear la vacía", settle(lambda: not wait(fd, s, "terminado", 0.2)), s)
+send(fd, script(["agent", {"prompt": "caida"}]) + "\r")
+check("se ve trabajando y sus reintentos", wait(fd, s, "trabajando") and wait(fd, s, "- el modelo no"), s)
+send(fd, "\x1b"); check("esc lo cancela", wait(fd, s, "✗ cancelado"), s)
+close(pid, fd)
+
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))
 bad = b"hola \xff\xb1 fin"

@@ -25,6 +25,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `pgup` `pgdn` | desplazar |
 | `↑` `↓` | historial |
 | `ctrl+o` | salida completa de las herramientas |
+| `ctrl+b` | enseña u oculta la barra de agentes |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
@@ -54,7 +55,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts`, `headless.ts` (`-p`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -91,10 +92,38 @@ pro-agent -p "pasa las pruebas" --allow 'bash(npm test:*)' --json
 ```
 
 Escribe la respuesta y sale: 0 si fue bien y 1 si no. `--json` da `result`, `error`, `input_tokens`, `output_tokens` y
-`session`. Como nadie puede contestar, lo que pediría permiso se rechaza salvo con `--allow` o `--yes`.
+`session`. Con `--progress` sale además lo que va haciendo. Como nadie puede contestar, lo que pediría permiso se rechaza salvo con `--allow` o `--yes`.
 
-La herramienta `agent` usa esto para encargar investigaciones a otro agente con su propio contexto: aquí solo vuelve la
-conclusión. Puede leer y buscar, no cambiar nada.
+### Con progreso
+
+```bash
+pro-agent -p "arregla la prueba que falla" --progress            # para leerlo
+pro-agent -p "arregla la prueba que falla" --progress --json     # para otro programa
+```
+
+Sin `--progress` solo sale la respuesta, al terminar. Con él sale todo según ocurre: el razonamiento (`~`), lo que
+escribe, las herramientas (`●`) y lo que responden (`│`). Con `--json` es un objeto por línea:
+
+| `type` | Lleva |
+|---|---|
+| `reasoning`, `text` | `text`: un trozo; hay que ir juntándolos |
+| `tool` | `tool` y `args` (un texto con el JSON de los argumentos) |
+| `tool_result`, `info`, `error` | `text`. Tras un `error` también llega `result` |
+| `retry` | `text`. El `text` y el `reasoning` de esa respuesta llegan otra vez desde el principio |
+| `agent` | `event`: un paso de un agente encargado, con este mismo formato |
+| `result` | siempre la última: lo mismo que `--json` sin `--progress` |
+
+Si quien lee cierra la salida, el agente se para.
+
+La herramienta `agent` usa esto para encargar investigaciones a otro agente con su propio contexto: a la conversación solo
+vuelve la conclusión. Puede leer y buscar, no cambiar nada.
+
+### Barra de agentes
+
+Al encargar algo aparece una barra a la izquierda con un componente por agente, uno debajo de otro, que cuenta en vivo lo
+que hace (`tui/componentes/subagentes.ts`). El que trabaja ocupa el sitio libre y los terminados se encogen; si no
+caben, se quitan los más antiguos. `ctrl+b` la oculta, y `/clear` y `/new` la vacían. Con menos de 80 columnas no hay barra
+y el que trabaja se ve encima del recuadro de escribir. Los agentes van de uno en uno, no a la vez.
 
 ## Conversaciones largas
 

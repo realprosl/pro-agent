@@ -1,5 +1,6 @@
 // La pregunta antes de escribir o ejecutar.
 import { View, theme, useKey, useTerminalSize, Box, Column, Row, Text, Empty } from "easy-tui/tui";
+import { useMainWidth } from "../subagents";
 import { Llamada } from "./vista";
 import { IconoEstado } from "./icono";
 import { Recortado } from "./dibujo";
@@ -15,7 +16,8 @@ export function Permiso(): View {
   useKey("p", () => { answerConfirmation("p"); });
   useKey("n", () => { answerConfirmation("n"); });
   const t = theme();
-  const [width, height] = useTerminalSize();
+  const [columns, height] = useTerminalSize();
+  const width: number = useMainWidth();
   const call = pendingCall.get();
   const inner: number = width - 6;
   const reason: string = askReason.get();

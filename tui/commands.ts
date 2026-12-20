@@ -1,6 +1,7 @@
 // Órdenes que empiezan por "/".
 import { exit } from "easy-tui/tui";
 import { addEntry, clearScreen } from "./state";
+import { clearSubagents } from "./subagents";
 import { reset, compact, phase } from "./agent";
 import { toolNames, commandNames, selectModel } from "./registry";
 import { pluginCommand, hasCommand, runPlugin } from "./plugin_commands";
@@ -11,7 +12,7 @@ export function runCommand(line: string): void {
   const argument: string = space < 0 ? "" : line.substring(space + 1).trim();
   if (name == "/quit" || name == "/exit") { exit(); return; }
   if (name == "/help") {
-    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
+    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
     return;
   }
   if (name == "/tools") { addEntry("info", `herramientas: ${toolNames()}`); return; }
@@ -22,7 +23,7 @@ export function runCommand(line: string): void {
   }
   if (phase.peek() != "idle") { addEntry("info", "espera a que termine (o pulsa esc)"); return; }
   if (name == "/new") { reset(); return; }
-  if (name == "/clear") { clearScreen(); return; }
+  if (name == "/clear") { clearScreen(); clearSubagents(); return; }
   if (name == "/compact") { compact(argument); return; }
   if (name == "/plugin") { pluginCommand(argument); return; }
   if (hasCommand(name.substring(1))) { runPlugin(name.substring(1), argument); return; }
