@@ -4,6 +4,7 @@ import { addEntry, clearScreen } from "./state";
 import { clearSubagents } from "./subagents";
 import { reset, compact, phase } from "./agent";
 import { toolNames, commandNames, selectModel } from "./registry";
+import { answerProposal } from "./proposal";
 import { pluginCommand, hasCommand, runPlugin } from "./plugin_commands";
 
 export function runCommand(line: string): void {
@@ -23,6 +24,8 @@ export function runCommand(line: string): void {
     addEntry(model.isOk() ? "info" : "error", model.isOk() ? `modelo: ${model.value()}` : model.error());
     return;
   }
+  // Lo que propone el agente se contesta mientras trabaja.
+  if (name == "/plugin" && answerProposal(argument)) return;
   if (phase.peek() != "idle") { addEntry("info", "espera a que termine (o pulsa esc)"); return; }
   if (name == "/new") { reset(); return; }
   if (name == "/clear") { clearScreen(); clearSubagents(); return; }

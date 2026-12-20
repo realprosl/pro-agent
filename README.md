@@ -55,7 +55,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -291,6 +291,16 @@ import { parseTranscript } from "pro-agent/common";
 }
 ```
 
+## Que lo escriba el agente
+
+Pídeselo: «ponme un panel con las tareas pendientes». Con la herramienta `plugin` lee la guía ([`docs/plugins.md`](docs/plugins.md)),
+escribe el código y lo propone. Si tiene errores, los corrige él; cuando está bien, ves el código y **decides tú**. Si
+aceptas, se compila y aparece al momento. Para cambiarlo, díselo; para quitarlo, `/plugin remove nombre`.
+
+- Se pregunta siempre, también con `--yes`: un plugin es código nativo dentro de pro-agent y podría saltarse los permisos.
+- Sin pantalla (`-p`) y en los agentes encargados no existe la herramienta. No puede cambiar un plugin que instalaste tú.
+- `bash` no está aislado: no autorices órdenes que escriban en `~/.pro-agent/plugins`, que se carga al abrir.
+
 ## Escribir un plugin
 
 Un plugin es una **lógica** y, si la necesita, una **vista**. Es un fichero `.ts` en `plugins/` que exporta
@@ -345,4 +355,4 @@ con `@dlexport`:
 
 - Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
   confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
-- `/plugin load` y `/plugin install` solo los escribe la persona; el modelo no puede cargar plugins por su cuenta. Solo Linux y macOS (probado en Linux).
+- `/plugin load` y `/plugin install` solo los escribe la persona; el modelo puede proponer uno, pero no cargarlo. Solo Linux y macOS (probado en Linux).

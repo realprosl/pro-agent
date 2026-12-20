@@ -427,6 +427,29 @@ function runShell(command: string, seconds: number, onDone: (code: number, error
   runProcess("env", argv, "", seconds, onToolOutput, onDone);
 }
 
+// Un plugin que propone el modelo. Lo recoge main.ts y lo lleva proposal.ts, que acaba
+// llamando a finishTool.
+let proposal: string = "";
+export function takeProposal(): string {
+  const taken: string = proposal;
+  proposal = "";
+  return taken;
+}
+
+// Termina la llamada en curso con este resultado y sigue con lo siguiente.
+export function finishTool(result: string): void {
+  finishCall(result);
+  nextCall();
+}
+
+// Una orden de shell como parte de la llamada en curso.
+export function runToolShell(command: string, seconds: number, onDone: (code: number, output: string) => void): void {
+  beginOutput();
+  runShell(command, seconds, (code: number, errors: string, timedOut: boolean): void => {
+    onDone(timedOut && code == 0 ? 124 : code, endOutput() + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : ""));
+  });
+}
+
 // Ejecuta la llamada actual. Devuelve false si queda un proceso en marcha.
 function execute(): boolean {
   const name: string = callNames[callPos];
@@ -446,6 +469,11 @@ function execute(): boolean {
     beginSubagent(reply.substring(6));
     phase.set("tool");
     runProcess("env", subagentArgs(), reply.substring(6), 1800, readSubagent, onAgentDone);
+    return false;
+  }
+  if (reply.startsWith("plugin\n")) {
+    phase.set("tool");
+    proposal = reply.substring(7);
     return false;
   }
   finishCall("error: respuesta del plugin no reconocida");
@@ -545,6 +573,7 @@ export function answerConfirmation(choice: string): void {
 export function abort(): void {
   if (phase.peek() == "idle") return;
   waitId = waitId + 1;
+  proposal = "";
   cancelProcess();
   closeSubagent("cancelled");
   if (phase.peek() == "command") { const done = taskDone; done(-1, "", true); }

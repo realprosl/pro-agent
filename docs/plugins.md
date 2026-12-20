@@ -1,0 +1,146 @@
+# Guía para escribir un plugin de pro-agent
+
+Un plugin es **un solo fichero** `plugin.ts` escrito en Estatic (un TypeScript que compila a código nativo). Declara qué
+servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y sale es texto.
+
+## Las funciones
+
+| Función | Qué devuelve |
+|---|---|
+| `plugin_info()` | `nombre\nservicios separados por comas\ndescripción`. El nombre y los servicios no pueden chocar con los de otro plugin |
+| `plugin_call(servicio, carga)` | la respuesta a ese servicio, en un `Result<string>` |
+| `plugin_configure(opciones)` | opcional: `option(opciones, "clave", "por defecto")` lee las de `tui.conf` |
+| `plugin_schema()` | solo para herramientas: su definición en JSON, en una línea |
+| `plugin_view(superficie, servicio, carga)` | opcional: cómo se enseña una herramienta o la respuesta de una orden |
+
+## Los servicios
+
+| Servicio | Cuándo se llama | Responde |
+|---|---|---|
+| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`) u `open\n<ventana>` |
+| `tool:<nombre>` | el modelo usa la herramienta; la carga son sus argumentos en JSON (`field(carga, "x")`) | `done\n<resultado>` o `exec\n<segundos>\n<orden>` |
+| `panel:right:<nombre>` | pintar un panel en la barra derecha (`panel:bottom:` lo pone encima de la entrada) | `paintPanel(título, Componente, carga)` |
+| `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
+| `boot:<nombre>` | al arrancar o cargarlo | registros |
+| `event:<nombre>` | un proceso suyo escribe una línea (`line\n<texto>`) o acaba (`exit\n<errores>`) | registros |
+| `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
+
+Los registros se hacen con `record(tipo, texto)` y se concatenan:
+
+- `run` con `<nombre>\n<orden de shell>`: lanza un proceso en segundo plano; lo que escriba llega a `event:<nombre>`.
+- `refresh` con `<nombre>`: vuelve a pintar ese panel. `open` y `close`: su ventana.
+- `insert` (texto en la entrada), `send` (mensaje para el modelo), `status` (texto corto de estado), `notice`, `error`.
+
+## Reglas
+
+- `plugin_call` se ejecuta en el hilo de la pantalla: nada lento. Lo lento o periódico va en un proceso con `run`.
+- El tamaño del panel lo pone pro-agent: usa `panelWidth.get()` y `panelHeight.get()`. El borde y el título ya los pone él.
+  Si el componente devuelve `Empty()`, el panel no se ve.
+- Un panel **o** una ventana por plugin. Los datos, en señales a nivel de módulo.
+- El componente se escribe anidando los hijos, y con `map` para las listas.
+
+## Estatic: en qué se diferencia de TypeScript
+
+- Tipos explícitos en variables, parámetros y resultados, también en las flechas: `(x: string): string => x.trim()`.
+- No hay excepciones (`throw`, `try`). Lo que puede fallar devuelve `Result<T>`: `r.isOk()`, `r.value()`, `r.error()`; se
+  crean con `ok(x)` y `err<T>("motivo")`.
+- No hay `any`, `Object`, herencia ni `for…in`. Los objetos literales necesitan una `interface`. `Map` y arrays, sí.
+- Los números son `number`; de texto a número, `parseInt` y `parseFloat` de `estatic:number`. De número a texto, una plantilla.
+- `length`, `substring` y `charCodeAt` cuentan **bytes** UTF-8. Para medir o recortar en pantalla, `visibleWidth` y
+  `truncate` de `easy-tui/lib/ansi`.
+- Se importa de `estatic:…` (nunca `node:`), y solo lo que se usa: `estatic:fs` (`readFileSync`, `writeFileSync`, `existsSync`…,
+  que devuelven `Result`), `estatic:child_process` (`spawnSync(programa, [args])` → `.status`, `.stdout`), `estatic:process`
+  (`process.env["HOME"] ?? ""`), `estatic:json`, `estatic:path`, `estatic:number`.
+- De pro-agent: `pro-agent/common` (`record`, `parseTranscript`, `option`, `shellQuote`), `pro-agent/views` (`line`, `field`) y
+  `pro-agent/panel` (`paintPanel`, `panelWidth`, `panelHeight`).
+- De `easy-tui/tui`: `View`, `signal`, `theme`, `Column`, `Row`, `Text`, `Empty`, `Box`, `Meter`, `ProgressBar`, `List`, `Table`,
+  `TextInput`, `Button`… Los colores salen de `theme()`: `accent`, `muted`, `success`, `warning`, `danger`, `primary`, `fg`.
+
+## Ejemplo: una orden
+
+```ts
+import { parseTranscript } from "pro-agent/common";
+
+@dlexport("plugin_info") function info(): string { return "eco\ncommand:eco\ncommand:eco: repite lo que escribes"; }
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  const parsed = parseTranscript(payload);
+  if (parsed.isOk() == false) return err<string>(parsed.error());
+  return ok("done\n" + parsed.value().contents[0].trim());   // el registro args: lo escrito tras /eco
+}
+```
+
+## Ejemplo: un panel que se actualiza solo
+
+```ts
+import { View, signal, theme, Column, Row, Text, Meter } from "easy-tui/tui";
+import { parseFloat } from "estatic:number";
+import { record } from "pro-agent/common";
+import { paintPanel, panelWidth } from "pro-agent/panel";
+
+const load = signal<number>(0);
+
+function Carga(): View {
+  return Column({ width: panelWidth.get() },
+    Row({},
+      Text("carga", { color: theme().muted }),
+      Text(`${load.get()}`, { color: load.get() > 4 ? theme().danger : theme().success, bold: true })),
+    Meter({ value: Math.min(1, load.get() / 8), segments: 8 }));
+}
+
+@dlexport("plugin_info") function info(): string { return "carga\npanel:right:carga,boot:carga,event:carga\npanel:right:carga: carga del equipo"; }
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  if (service == "panel:right:carga") return ok(paintPanel("carga", Carga, payload));
+  if (service == "boot:carga") return ok(record("run", "carga\nwhile :; do cut -d' ' -f1 /proc/loadavg; sleep 5; done"));
+  if (payload.startsWith("line\n")) load.set(parseFloat(payload.substring(5)));
+  return ok(record("refresh", "carga"));
+}
+```
+
+## Ejemplo: una ventana con un campo
+
+```ts
+import { View, signal, Column, Text, TextInput } from "easy-tui/tui";
+import { record } from "pro-agent/common";
+import { paintPanel } from "pro-agent/panel";
+
+const draft = signal<string>("");
+let asked: string = "";      // lo que hay que hacer tras la tecla
+
+function Nota(): View {
+  return Column({ gap: 1 },
+    Text("¿Qué hay que recordar?"),
+    TextInput({ bind: draft, width: 40, onSubmit: (text: string) => { asked = record("insert", text) + record("close", "nota"); } }));
+}
+
+@dlexport("plugin_info") function info(): string { return "nota\npanel:float:nota,command:nota\ncommand:nota: apunta algo"; }
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  if (service == "command:nota") { draft.set(""); return ok("open\nnota"); }
+  asked = "";
+  const drawn: string = paintPanel("Nota", Nota, payload);
+  return ok(drawn + asked);
+}
+```
+
+## Ejemplo: una herramienta para el modelo
+
+```ts
+import { shellQuote } from "pro-agent/common";
+import { field } from "pro-agent/views";
+
+@dlexport("plugin_info") function info(): string { return "contar\ntool:contar\ntool:contar: cuenta líneas"; }
+
+@dlexport("plugin_schema") function schema(): string {
+  return "{\"name\":\"contar\",\"description\":\"Cuenta las líneas de un fichero\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}}";
+}
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  const path: string = field(payload, "path");
+  if (path.length == 0) return err<string>("falta path");
+  return ok("exec\n10\nwc -l -- " + shellQuote(path));
+}
+```
+
+Plugins de verdad para leer, con `show`: `git` (un panel con un proceso), `models` (órdenes y una lista), `grep` (herramienta).

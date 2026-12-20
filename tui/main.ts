@@ -14,7 +14,8 @@ import { setProject } from "./ui";
 import { bootPlugins } from "./actions";
 import { syncPanels } from "./panels";
 import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled } from "./registry";
-import { setUnattended } from "./agent";
+import { setUnattended, takeProposal } from "./agent";
+import { propose } from "./proposal";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
 import { runHeadless } from "./headless";
@@ -85,6 +86,8 @@ if (worker.length > 0) {
   if (done.isOk() == false) fail(done.error());
   exitProcess(0);
 }
+// Los plugins saben si hay alguien delante.
+if (headless) rules = rules + "headless=1\n";
 const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
 const broken: string = loadInstalled().join("\n");
@@ -149,5 +152,9 @@ else {
   const all: string[] = [];
   syncPanels();
   bootPlugins(all);
+  setInterval(() => {
+    const proposal: string = takeProposal();
+    if (proposal.length > 0) propose(proposal);
+  }, 50);
   mount(App);
 }

@@ -14,6 +14,7 @@ export function Mensaje(entry: Entry, width: number): View {
   if (entry.kind == "result") return Resultado(value, width);
   if (entry.kind == "attachment") return Text(wrapped(`  ▣ ${value}`, width), { color: theme().accent });
   if (entry.kind == "view") return Registros(value, width);
+  if (entry.kind == "review") return Corto(24, "  … ", width, Registros(value, width));
   if (entry.kind == "command") return Orden(value, width);
   if (entry.kind == "error") return Text(wrapped(`error: ${value}`, width), { color: theme().danger });
   if (entry.kind == "info") return Text(wrapped(value, width), { color: theme().muted, italic: true });
