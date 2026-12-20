@@ -1,5 +1,6 @@
 // Dos componentes del pie: lo gastado y la suscripción. Cada uno sigue solo sus señales.
-import { View, theme, useTerminalSize, Row, Text, Meter, Empty, Variant, variantColor } from "easy-tui/tui";
+import { View, theme, Row, Text, Meter, Empty, Variant, variantColor } from "easy-tui/tui";
+import { useMainWidth } from "../subagents";
 import { Spent, Quota, spent, quotas, minute } from "../usage";
 
 // 950, 12,3k, 1,2M
@@ -42,7 +43,7 @@ export function Suscripcion(): View {
   const list: Quota[] = quotas.get();
   if (list.length == 0) return Empty();
   const now: number = minute.get();
-  const [width, height] = useTerminalSize();
+  const width: number = useMainWidth();
   // En una terminal estrecha, sin barras.
   return Row({ gap: 2 }, ...list.map((q: Quota): View => Ventana(q, now, width >= 70)));
 }

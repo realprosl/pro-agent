@@ -2,6 +2,7 @@
 // Solo este módulo los modifica.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "estatic:fs";
 import { Signal, signal } from "easy-tui/tui";
+import { report } from "./progress";
 import { record, parseTranscript, cleanUtf8 } from "../common";
 
 // El texto va en su propia señal: al llegar un trozo de respuesta solo se rehace
@@ -20,6 +21,7 @@ export function addEntry(kind: string, text: string): void {
   nextId = nextId + 1;
   const entry: Entry = { id: nextId, kind: kind, text: signal<string>(text) };
   entries.set([...entries.peek(), entry]);
+  if (kind == "tool" || kind == "result" || kind == "info" || kind == "error") report(kind, text);
 }
 export function appendToLast(text: string): void {
   const all: Entry[] = entries.peek();

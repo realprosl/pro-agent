@@ -1,6 +1,7 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, theme, useSignal, useKey, usePaste, useTerminalSize, visibleWidth, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
+import { View, theme, useSignal, useKey, usePaste, visibleWidth, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
+import { useMainWidth } from "../subagents";
 import { sliceVisible } from "easy-tui/lib/ansi";
 import { IconoEstado } from "./icono";
 import { runCommand } from "../commands";
@@ -12,7 +13,7 @@ import { modelName } from "../registry";
 const noLines: string[] = [];
 
 export function Entrada(): View {
-  const [width, height] = useTerminalSize();
+  const width: number = useMainWidth();
   const history = useSignal<string[]>(noLines);
   const position = useSignal<number>(0);
 

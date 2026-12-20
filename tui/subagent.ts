@@ -1,9 +1,13 @@
 // Un agente encargado: otro pro-agent en modo -p, con su propio contexto. Nadie puede
-// darle permisos, así que solo hace lo que no los necesita.
+// darle permisos, así que solo hace lo que no los necesita. Va contando lo que hace
+// (--progress) y aquí se ve según llega.
 import JSON from "estatic:json";
-import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber, jsonIsObject } from "estatic:json";
+import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber } from "estatic:json";
 import { modelName } from "./registry";
 import { addSpent } from "./usage";
+import { addSubagent, logSubagent, closeSubagent } from "./subagents";
+import { report } from "./progress";
+import { Step, ProgressText, stepFromJson } from "./progress_format";
 
 let program: string = "";
 let config: string = "";
@@ -14,7 +18,7 @@ export function subagentProgram(): string[] { return [program, "--config", confi
 
 // Para ejecutarlo con env; la petición va por la entrada.
 export function subagentArgs(): string[] {
-  return ["PRO_AGENT_CHILD=1", program, "--config", config, "--model", modelName.peek(), "--no-session", "--json", "-p", "-"];
+  return ["PRO_AGENT_CHILD=1", program, "--config", config, "--model", modelName.peek(), "--no-session", "--json", "--progress", "-p", "-"];
 }
 
 function text(root: constRef<JsonValue>, name: string): string {
@@ -26,12 +30,43 @@ function amount(root: constRef<JsonValue>, name: string): number {
   return jsonIsNumber(value) ? jsonAsNumber(value) : 0;
 }
 
-// Su respuesta, a partir de lo que escribió; suma lo que gastó.
-export function subagentResult(output: string): string {
-  const parsed = JSON.parse<JsonValue>(output.trim());
-  if (parsed.isOk() == false) return "error: el agente no terminó bien\n" + output;
+let pending: string = "";      // la línea que aún no ha llegado entera
+let last: string = "";         // su última línea: la respuesta
+let shown: ProgressText = new ProgressText();
+
+export function beginSubagent(prompt: string): void {
+  pending = "";
+  last = "";
+  shown = new ProgressText();
+  addSubagent(prompt.trim().split("\n")[0]);
+}
+
+function readLine(line: string): void {
+  const step: Step = stepFromJson(line);
+  if (step.kind.length == 0) return;
+  if (step.kind == "end") { last = line; return; }
+  report("agent", line);
+  logSubagent(shown.add(step.kind, step.text, ""), step.kind == "tool");
+}
+
+export function readSubagent(chunk: string): void {
+  const lines: string[] = (pending + chunk).split("\n");
+  pending = lines[lines.length - 1];
+  for (const line of lines.slice(0, -1)) readLine(line);
+}
+
+export function endSubagent(errors: string, timedOut: boolean): string {
+  const result: string = timedOut ? "error: el agente superó el tiempo máximo" : conclusion(errors);
+  closeSubagent(result.startsWith("error: ") ? "failed" : "done");
+  return result;
+}
+
+// Su respuesta, a partir de lo último que escribió; suma lo que gastó.
+function conclusion(errors: string): string {
+  if (last.length == 0) return "error: el agente no terminó bien\n" + errors;
+  const parsed = JSON.parse<JsonValue>(last);
+  if (parsed.isOk() == false) return "error: el agente no terminó bien\n" + errors;
   const root: JsonValue = parsed.value();
-  if (jsonIsObject(root) == false) return "error: el agente no terminó bien\n" + output;
   addSpent(amount(root, "input_tokens"), amount(root, "output_tokens"));
   const failure: string = text(root, "error");
   const result: string = text(root, "result");

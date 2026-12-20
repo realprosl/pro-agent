@@ -8,8 +8,10 @@ import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVaria
 import { runProcess, cancelProcess } from "./proc";
 import { draft } from "./ui";
 import { Verdict, checkTool, filterResult, checkCompact } from "./hooks";
+import { report } from "./progress";
 import { beginOutput, addOutput, endOutput, shorten } from "./output";
-import { subagentArgs, subagentResult } from "./subagent";
+import { subagentArgs, beginSubagent, readSubagent, endSubagent } from "./subagent";
+import { closeSubagent, clearSubagents } from "./subagents";
 import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
 import { Attachment, Message, attached } from "./attachments";
 
@@ -122,9 +124,10 @@ function handleLine(line: string): void {
     if (kind == "text") {
       if (answer.length == 0 && compacting == false) addEntry("assistant", "");
       answer = answer + value;
-      if (compacting == false) appendToLast(value);
+      if (compacting == false) { appendToLast(value); report("text", value); }
     } else if (kind == "reasoning") {
       reasoning = reasoning + value;
+      if (compacting == false) report("reasoning", value);
     } else if (kind == "call") {
       const parts: string[] = value.split("\n");
       const index: number = parseInt(parts[0]);
@@ -269,6 +272,7 @@ function waitAndRetry(): void {
   if (answer.length > 0 && compacting == false) dropLast();
   resetReply();
   retryNote.set(`el modelo no responde; reintento ${retries} de ${maxRetries} en ${seconds} s`);
+  report("retry", retryNote.peek());
   phase.set("wait");
   waitId = waitId + 1;
   const mine: number = waitId;
@@ -412,8 +416,7 @@ function onToolDone(code: number, errors: string, timedOut: boolean): void {
 }
 
 function onAgentDone(code: number, errors: string, timedOut: boolean): void {
-  const output: string = endOutput();
-  finishCall(timedOut ? "error: el agente superó el tiempo máximo" : output.trim().length == 0 ? "error: " + errors : subagentResult(output));
+  finishCall(endSubagent(errors, timedOut));
   nextCall();
 }
 
@@ -440,9 +443,9 @@ function execute(): boolean {
     return false;
   }
   if (reply.startsWith("agent\n")) {
-    beginOutput();
+    beginSubagent(reply.substring(6));
     phase.set("tool");
-    runProcess("env", subagentArgs(), reply.substring(6), 1800, onToolOutput, onAgentDone);
+    runProcess("env", subagentArgs(), reply.substring(6), 1800, readSubagent, onAgentDone);
     return false;
   }
   finishCall("error: respuesta del plugin no reconocida");
@@ -543,6 +546,7 @@ export function abort(): void {
   if (phase.peek() == "idle") return;
   waitId = waitId + 1;
   cancelProcess();
+  closeSubagent("cancelled");
   if (phase.peek() == "command") { const done = taskDone; done(-1, "", true); }
   else if (phase.peek() == "model" || phase.peek() == "wait") {
     if (answer.length > 0 && compacting == false) keepAnswer();
@@ -581,4 +585,5 @@ export function reset(): void {
   resetUsage();
   newSession(systemPrompt);
   clearScreen();
+  clearSubagents();
 }

@@ -1,7 +1,7 @@
 // pro-agent: agente de programación en la terminal (estilo Pi) sobre easy-tui.
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
-//   pro-agent -p "petición" [--json]     responde y sale (ver headless.ts)
+//   pro-agent -p "petición" [--json] [--progress]     responde y sale (ver headless.ts)
 import { mount, setTheme, darkTheme, Theme, Color } from "easy-tui/tui";
 import { line } from "../views";
 import { argument, argumentCount, exitProcess } from "estatic:process";
@@ -38,6 +38,7 @@ let yes: boolean = false;
 let prompt: string = "";
 let headless: boolean = false;
 let asJson: boolean = false;
+let progress: boolean = false;
 let model: string = "";
 let rules: string = "";
 let worker: string[] = [];
@@ -49,6 +50,8 @@ const usage: string = `uso: pro-agent [opciones]
   --allow regla         permite sin preguntar, p. ej. --allow 'bash(npm test:*)'
   --yes                 no pregunta nada
   --json                con -p, la respuesta en JSON (result, error y tokens)
+  --progress            con -p, enseña también lo que va haciendo (razonamiento, herramientas
+                        y resultados); con --json, un objeto por línea y el último es la respuesta
   --no-session          no guarda la sesión
   --config ruta.conf`;
 for (let i = 1; i < argumentCount(); i++) {
@@ -56,6 +59,7 @@ for (let i = 1; i < argumentCount(); i++) {
   if (arg == "--continue" || arg == "-c") resume = true;
   else if (arg == "--yes") yes = true;
   else if (arg == "--json") asJson = true;
+  else if (arg == "--progress") progress = true;
   else if (arg == "--no-session") stopSaving();
   else if ((arg == "-p" || arg == "--print") && i + 1 < argumentCount()) { i++; headless = true; prompt = argument(i); }
   else if (arg == "--worker" && i + 3 < argumentCount()) { worker = [argument(i + 1), argument(i + 2), argument(i + 3)]; i = i + 3; }   // interno: ver actions.ts
@@ -107,7 +111,7 @@ addEntry("view", line("title", "pro-agent") + start.map((text: string): string =
 setInterval(() => { checkDeadline(); }, 200);
 tickMinute();
 setInterval(() => { tickMinute(); }, 10000);
-if (headless) runHeadless(prompt, asJson);
+if (headless) runHeadless(prompt, asJson, progress);
 else {
   // El gris de las pistas y los bordes de easy-tui casi no se lee en un terminal oscuro.
   const ours: Theme = darkTheme;

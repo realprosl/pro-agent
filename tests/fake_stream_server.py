@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
         if last_user == "caida" or (last_user == "satura" and seen[last_user] <= 2):
             self.send_response(503); self.send_header("Retry-After", "1"); self.end_headers()
             self.wfile.write(b'{"error":{"message":"servidor saturado"}}'); return
-        if last_user == "corte" and seen[last_user] == 1:   # se cae a media respuesta
+        if last_user in ("corte", "corte-p") and seen[last_user] == 1:   # se cae a media respuesta
             self.send_response(200); self.end_headers()
             for event in text("primer-intento"): self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
             return
