@@ -6,6 +6,8 @@
 //   stop     "<nombre>": mata ese proceso
 //   status   el texto de estado ("" lo quita)
 //   insert   texto para la entrada        send   mensaje para el modelo
+//   refresh  "<nombre>": vuelve a pintar ese panel suyo (ver panels.ts)
+//   open / close  "<nombre>": abre o cierra esa ventana suya
 //   notice / error   un aviso
 //
 // Cada línea que escribe un proceso llega al servicio event:<nombre> como "line\\n<texto>",
@@ -17,6 +19,7 @@ import { subagentProgram } from "./subagent";
 import { addEntry } from "./state";
 import { refreshSystem } from "./system";
 import { submit } from "./agent";
+import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
 import { insertText, activity } from "./ui";
 
 export function perform(records: string): void {
@@ -33,6 +36,9 @@ export function perform(records: string): void {
     if (kind == "start") startWorker(name, [...subagentProgram(), "--worker", pluginPathOf("worker:" + name), "worker:" + name, rest], told);
     else if (kind == "run") startWorker(name, ["/bin/sh", "-c", rest], told);
     else if (kind == "stop") stopWorker(name);
+    else if (kind == "refresh") refreshPanel(name);
+    else if (kind == "open") showWindow(name);
+    else if (kind == "close") closeWindow(name);
     else if (kind == "status") activity.set(value);
     else if (kind == "insert") insertText(value);
     else if (kind == "send") submit(value, []);
@@ -61,6 +67,7 @@ export function bootPlugins(names: string[]): void {
 // Se ha puesto, cambiado o quitado un plugin: lo que hay que rehacer, y contarlo.
 export function changed(result: Result<string, string>, what: string): void {
   if (result.isOk() == false) { addEntry("error", result.error()); return; }
+  syncPanels();
   const problem: string = reapplyModel();
   refreshSystem();
   addEntry("info", `${result.value()}: ${what}`);

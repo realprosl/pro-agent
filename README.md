@@ -25,7 +25,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `pgup` `pgdn` | desplazar |
 | `↑` `↓` | historial |
 | `ctrl+o` | salida completa de las herramientas |
-| `ctrl+b` | enseña u oculta la barra de agentes |
+| `ctrl+b` | enseña u oculta la barra de la derecha |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
@@ -55,10 +55,23 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
+
+## Paneles
+
+Un plugin puede tener un panel, que aparece al cargarlo y desaparece al quitarlo. El plugin `git` trae uno: la rama, lo que
+va por delante (↑) y por detrás (↓), y los ficheros cambiados (mira cada 3 segundos; `option git_every`).
+
+Cada plugin dice dónde prefiere ir; la última palabra es tuya, en `tui.conf`:
+
+```
+option panel_git right      # en la barra de la derecha
+option panel_git bottom     # encima del recuadro de escribir
+option panel_git off        # no sale
+```
 
 ## Modelos
 
@@ -216,6 +229,37 @@ mismas carpetas de tu usuario. Se instalan en `~/.pro-agent/skills`. Una skill s
 otra persona para tu agente: léela antes. Su código solo se ejecuta con `bash`, que pide permiso
 (`allowed-tools` no se tiene en cuenta). Las del proyecto se cargan solas, como `AGENTS.md`.
 
+## Plugins con panel
+
+El plugin declara el servicio `panel:right:<nombre>` o `panel:bottom:<nombre>`, según dónde prefiera ir, y pinta con
+easy-tui, como cualquier interfaz. `panel.ts` hace el resto:
+
+```ts
+import { View, Column, Text } from "easy-tui/tui";
+import { paintPanel, panelWidth } from "pro-agent/panel";
+
+function Hola(): View { return Column({}, Text("Hola"), Text(`mido ${panelWidth.get()} columnas`)); }
+
+@dlexport("plugin_info") function info(): string { return "hola\npanel:right:hola\npanel:right:hola: saluda"; }
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  return ok(paintPanel("hola", Hola, payload));
+}
+```
+
+- **El tamaño lo pone el core**: pasa `width` y `height` (el alto es el máximo; se ocupa solo lo que se pinte) y vuelve a
+  pedirlo cuando cambian. El borde también es suyo. Lo que se salga se recorta, y de las secuencias de terminal solo se
+  conservan los colores.
+- Si no pinta nada, el panel no se ve.
+- Cuando cambien sus datos, responde a su `event:` o `key:` con un registro `refresh` con su nombre. Se pinta en el hilo de la
+  interfaz: lo lento va en otro proceso (`run`). De ejemplo, `plugins/git.ts`.
+- **Ventana flotante**: con `panel:float:<nombre>` el panel sale encima de todo, centrado y solo cuando el plugin lo pide:
+  una orden suya responde `open\n<nombre>`, o un `event:` o `key:` devuelve un registro `open`. Mientras está abierta
+  recibe las teclas, así que valen `TextInput`, `List`, `Button`… (entre ellos se pasa con las flechas; el tabulador no
+  llega). `esc` la cierra siempre, y el plugin, añadiendo a su respuesta un registro `close`; también `insert`, `send` y los
+  demás. Si hay que contestar a un permiso, se aparta.
+- Un panel o una ventana por plugin.
+- Por debajo solo son registros `title` y `buffer` (las líneas con sus colores), así que no es obligatorio usar easy-tui.
+
 ## Requisitos
 
 Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib`, `g++` y `curl`. Pruebas: `./test.sh`
@@ -286,7 +330,7 @@ con `@dlexport`:
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
-  responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `choose\n<título>\n<registros option>` (una lista para elegir; ver
+  responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver
   `tui/choice.ts`) o `exec\n<segundos>\n<orden>`.
 - El modelo ofrece `llm:request`, `llm:event`, `llm:model` y, para admitir modelos guardados, `llm:use` (ver `plugins/llm_openai.ts`; sus registros `usage` y
   `quota` alimentan el pie). Si ofrece
@@ -294,7 +338,7 @@ con `@dlexport`:
 - Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
   se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con
   registros: `start` ejecuta su servicio `worker:<nombre>` en otro proceso, `run` una orden, `stop` lo para, y
-  `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla. Ver `tui/actions.ts` y, de ejemplo,
+  `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla, `refresh` repinta su panel y `open` y `close` son para su ventana. Ver `tui/actions.ts` y, de ejemplo,
   `plugins/voice.ts`.
 
 ## Límites y seguridad

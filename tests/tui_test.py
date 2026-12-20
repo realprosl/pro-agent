@@ -758,6 +758,85 @@ send(fd, "/plugin remove roto\r"); check("también el roto", wait(fd, s, "roto: 
 send(fd, "/plugin remove models\r"); check("pero no los de la configuración", wait(fd, s, "no está instalado con /plugin install"), s)
 close(pid, fd); shutil.rmtree(mine)
 
+# Paneles de los plugins.
+def panel_source(name, place, body): return """import { View, Column, Text, signal } from "easy-tui/tui";
+import { paintPanel, panelWidth, panelHeight } from "pro-agent/panel";
+import { record, parseTranscript } from "pro-agent/common";
+const said = signal<string>("nada");
+function Panel(): View { return %s; }
+@dlexport("plugin_info") function info(): string { return "%s\\npanel:%s:%s,command:%s,boot:%s,event:%s"; }
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  if (service.startsWith("panel:")) return ok(paintPanel("caja %s", Panel, payload));
+  if (service.startsWith("boot:")) return ok(record("run", "%s\\nsleep 1; echo avisado; sleep 60"));
+  if (service.startsWith("event:")) { if (payload.startsWith("line")) said.set(payload.substring(5)); return ok(record("refresh", "%s")); }
+  return ok("done\\nhecho");
+}
+""" % (body, name, place, *[name] * 7)
+put(home + "/repos/mide/plugin.ts", panel_source("mide", "right", "Column({}, Text(`mide ${panelWidth.get()}x${panelHeight.get()}`), Text(said.get()))"))
+put(home + "/repos/malo/plugin.ts", panel_source("malo", "bottom", "Column({}, Text(\"\\x1b[2Jborra\\x1b[5;5Hmueve\\x07\" + \"largo\".repeat(80)), ...\"a b c d e f g h i j k l m n\".split(\" \").map((x: string): View => Text(`fila ${x}`)))"))
+pid, fd, s = start(); wait(fd, s, "herramientas:"); check("sin paneles no hay barra", "╭" not in "".join(side()[:20]), s)
+send(fd, "/plugin install %s\r" % (home + "/repos/mide")); yes()
+check("el panel de un plugin sale al instalarlo, a la derecha y con su tamaño", wait(fd, s, "mide 26x", 90) and panel("caja mide") == 0 and "mide 26x28" in s.text(), s)
+check("y se repinta cuando avisa él", wait(fd, s, "avisado", 5), s)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, 84, 0, 0)); check("si cambia la terminal, cambia su tamaño", wait(fd, s, "mide 24x28"), s)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0)); wait(fd, s, "mide 26x28")
+send(fd, script(["agent", {"prompt": "busca algo"}]) + "\r"); check("los subagentes van debajo y el panel cede sitio", wait(fd, s, "✓ terminado") and wait(fd, s, "mide 26x13") and 0 == panel("caja mide") < panel("busca algo"), s)
+send(fd, "/plugin install %s\r" % (home + "/repos/malo")); yes()
+check("uno de abajo va encima de la entrada", wait(fd, s, "caja malo", 90) and any("caja malo" in row[:59] for row in s.text().split("\n")), s)
+rows = s.text().split("\n"); box = [row[:59] for row in rows if "fila" in row or "borra" in row]
+check("el core recorta lo que se sale y no deja mover el cursor", len(box) == 7 and "borramuevelargo" in box[0] and all(row.startswith("│") and row.endswith("│") for row in box) and "caja mide" in rows[0], s)
+send(fd, "/plugin remove malo\r"); check("al quitarlo desaparece", settle(lambda: not wait(fd, s, "caja malo", 0.2)), s)
+close(pid, fd)
+# Una ventana flotante, con un campo para escribir.
+put(home + "/repos/nota/plugin.ts", """import { View, Column, Row, Text, TextInput, Button, signal } from "easy-tui/tui";
+import { paintPanel } from "pro-agent/panel";
+import { record } from "pro-agent/common";
+const draft = signal<string>("");
+let asked: string = "";
+function Nota(): View {
+  return Column({ gap: 1 },
+    Row({}, Text("nota:"), TextInput({ bind: draft, width: 30, onSubmit: (text: string) => { asked = record("insert", text) + record("close", "nota"); } })),
+    Button({ onPress: () => { asked = record("notice", "pulsado " + draft.peek()); } }, Text("Avisar")));
+}
+@dlexport("plugin_info") function info(): string { return "nota\\npanel:float:nota,command:nota"; }
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  if (service == "command:nota") { draft.set(""); return ok("open\\nnota"); }
+  asked = "";
+  const drawn: string = paintPanel("Nueva nota", Nota, payload);
+  return ok(drawn + asked);
+}
+""")
+pid, fd, s = start(); wait(fd, s, "herramientas:"); send(fd, "/plugin install %s\r" % (home + "/repos/nota")); yes(); wait(fd, s, "nota: instalado", 90)
+check("una ventana no se ve hasta que se abre", "Nueva nota" not in s.text(), s)
+send(fd, "/nota\r"); check("una orden del plugin la abre, centrada y encima", wait(fd, s, "Nueva nota") and 8 < s.text().index("Nueva nota") and any("esc cierra" in row for row in s.text().split("\n")[12:25]), s)
+send(fd, "año"); send(fd, "x\x7f"); check("las teclas le llegan a él, no a la entrada", wait(fd, s, "nota: año") and s.text().count("año") == 1, s)
+send(fd, "\x1b[200~ pegado\x1b[201~"); check("también lo pegado", wait(fd, s, "año pegado"), s)
+send(fd, "\x1b[B"); send(fd, "\r"); check("se pasa a un botón con las flechas, y lo que pide se hace", wait(fd, s, "pulsado año pegado"), s)
+send(fd, "\x1b"); check("esc la cierra y vuelve el teclado", settle(lambda: not wait(fd, s, "Nueva nota", 0.2)), s); send(fd, "hola"); check("a la entrada", wait(fd, s, "│ › hola"), s)
+send(fd, "\x7f" * 4); send(fd, "/nota\r"); wait(fd, s, "Nueva nota"); send(fd, "\x1b[A"); send(fd, "otra\r")
+check("el plugin puede cerrarla y dejar texto en la entrada", settle(lambda: not wait(fd, s, "Nueva nota", 0.2)) and "│ › otra" in s.text(), s)
+close(pid, fd); shutil.rmtree(mine + "/nota")
+
+first = conf; conf = home + "/paneles.conf"; put(conf, open(first).read() + "option panel_mide bottom\n")
+pid, fd, s = start(); check("la persona decide el sitio", wait(fd, s, "mide 86x7") and panel("caja") < 0, s); close(pid, fd)
+put(conf, open(first).read() + "option panel_mide off\n"); pid, fd, s = start(); wait(fd, s, "herramientas:")
+check("o que no salga", settle(lambda: not wait(fd, s, "caja mide", 1), 2), s); close(pid, fd)
+shutil.rmtree(mine)
+
+# El panel de Git.
+put(conf, open(first).read() + "plugin %s/build/libgit.so\noption git_every 1\n" % here)
+pid, fd, s = start(); wait(fd, s, "herramientas:"); time.sleep(1.5); check("fuera de un repositorio, el panel de Git no se ve", not wait(fd, s, "─ git ─", 0.3), s)
+git = lambda *a: subprocess.run(["git", "-C", work, "-c", "user.name=x", "-c", "user.email=x@x", *a], check=True, capture_output=True)
+for n in os.listdir(work): (shutil.rmtree if os.path.isdir(work + "/" + n) else os.remove)(work + "/" + n)
+put(work + "/uno.txt", "1"); put(work + "/viejo.txt", "una línea larga para que se reconozca"); git("init", "-q", "-b", "principal"); git("add", "-A"); git("commit", "-qm", "x")
+check("al crearlo aparece, con su rama", wait(fd, s, "principal") and wait(fd, s, "sin cambios"), s)
+put(work + "/uno.txt", "2"); put(work + "/con espacio ñ.txt", "x"); git("mv", "viejo.txt", "nuevo.txt")
+check("y los cambios según ocurren", wait(fd, s, "M uno.txt") and wait(fd, s, "? con espacio ñ.txt") and wait(fd, s, "R nuevo.txt") and "viejo.txt" not in s.text(), s)
+for n in range(40): put(work + "/muchos-%02d.txt" % n, "x")
+check("si no caben, dice cuántos faltan", wait(fd, s, " más") and panel("git") == 0, s)
+close(pid, fd); check("al salir no queda nadie mirando", settle(lambda: not subprocess.run(["pgrep", "-f", "GIT_OPTIONAL_LOCKS=0; las[t]"], capture_output=True).stdout))
+conf = first
+
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))
 bad = b"hola \xff\xb1 fin"

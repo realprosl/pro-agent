@@ -4,6 +4,7 @@ import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-tui/tui";
 import { line } from "../views";
+import { option } from "../common";
 import { pluginsFolder } from "../paths";
 import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
@@ -56,6 +57,9 @@ export function needsConfirmation(tool: string): boolean {
   return false;
 }
 export function allowAll(): void { confirmList = ""; }
+
+/** Dónde quiere la persona un panel ("" si no lo dice): option panel_<nombre>. */
+export function panelOption(name: string): string { return option(options, "panel_" + name, ""); }
 
 export function toolNames(): string { return servicesOf("tool:").join(", "); }
 export function commandNames(): string[] { return servicesOf("command:"); }

@@ -6,6 +6,7 @@ import { record } from "../common";
 import { addEntry } from "./state";
 import { runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
+import { showWindow } from "./panels";
 import { openChoice } from "./choice";
 import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
 import { changed } from "./actions";
@@ -51,6 +52,7 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 //   done\n<texto>               se enseña (con su vista, si la tiene)
 //   send\n<mensaje>             se envía al modelo como si lo escribiera el usuario
 //   attach\n<registros>         se adjunta al mensaje que se está escribiendo (attachments.ts)
+//   open\n<nombre>              abre una ventana suya (panels.ts)
 //   choose\n<título>\n<registros>  una lista para elegir; cada opción es otra orden (choice.ts)
 //   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
 export function runPlugin(name: string, args: string): void { step(name, record("args", args)); }
@@ -73,6 +75,7 @@ function step(name: string, payload: string): void {
   refreshSystem();
   if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
   if (reply.startsWith("choose\n")) { openChoice(reply.substring(7), savedModel()); return; }
+  if (reply.startsWith("open\n")) { if (showWindow(reply.substring(5)) == false) addEntry("error", "no hay ninguna ventana " + reply.substring(5)); return; }
   if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }
   if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
   addEntry("error", "respuesta del plugin no reconocida");

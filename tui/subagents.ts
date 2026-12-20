@@ -2,6 +2,7 @@
 // propias señales: al avanzar solo se rehace su componente.
 import { Signal, signal, useTerminalSize } from "easy-tui/tui";
 import { charStart } from "../common";
+import { panelRows } from "./panels";
 
 export interface Subagent {
   id: number;
@@ -41,10 +42,14 @@ export function logSubagent(text: string, tool: boolean): void {
 export function closeSubagent(state: string): void { for (const agent of running()) agent.state.set(state); }
 export function clearSubagents(): void { subagents.set(nobody); }
 
-// Columnas de la barra; 0 si no se ve.
+// Columnas de la barra cuando hay algo que enseñar; 0 si no cabe o está oculta.
+export function barWidth(columns: number): number {
+  return columns < minWidth || sidebar.get() == false ? 0 : Math.min(50, Math.floor(columns / 3));
+}
+
+// Las que ocupa ahora.
 export function sidebarWidth(columns: number): number {
-  if (columns < minWidth || sidebar.get() == false || subagents.get().length == 0) return 0;
-  return Math.min(50, Math.floor(columns / 3));
+  return subagents.get().length > 0 || panelRows("right") > 0 ? barWidth(columns) : 0;
 }
 
 // Lo que queda para la conversación.
