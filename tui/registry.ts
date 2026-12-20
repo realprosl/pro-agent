@@ -1,9 +1,10 @@
 // Configuración y plugins: qué servicio atiende cada librería.
-import { readFileSync } from "estatic:fs";
+import { existsSync, readFileSync, readdirSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-tui/tui";
 import { line } from "../views";
+import { pluginsFolder } from "../paths";
 import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
 interface Plugin { name: string; path: string; handle: number; services: string[]; }
@@ -155,11 +156,18 @@ export function selectModel(name: string): Result<string, string> {
   return done;
 }
 
-// Al recargar el plugin del modelo, se deja como estaba.
-export function reapplyModel(): void {
-  if (chosen.length == 0) applyModel({ name: "", settings: "" });
-  const all: Choice[] = [...chosen];
-  for (const choice of all) applyModel(choice);
+// Tras cambiar un plugin, el del modelo puede ser otro o empezar de cero: se le vuelve a
+// pasar lo elegido. Si no lo admite, se sigue con el suyo; devuelve por qué, o "".
+export function reapplyModel(): string {
+  applyModel({ name: "", settings: "" });
+  for (let i = 0; i < chosen.length; i++) {
+    const again: Choice = chosen[i];
+    const done = applyModel(again);
+    if (done.isOk()) continue;
+    chosen = [];
+    return `se usa ${modelName.peek()}: ${done.error()}`;
+  }
+  return "";
 }
 
 function openPlugin(path: string): Result<Plugin, string> {
@@ -217,6 +225,12 @@ export function pluginPathOf(service: string): string {
   return "";
 }
 
+// El nombre del plugin cargado desde `path`, o "".
+export function pluginAt(path: string): string {
+  for (const plugin of plugins) { if (plugin.path == path) return plugin.name; }
+  return "";
+}
+
 export function pluginPath(name: string): string {
   for (const plugin of plugins) { if (plugin.name == name) return plugin.path; }
   return "";
@@ -258,6 +272,22 @@ export function loadConfig(path: string, extra: string): Result<boolean, string>
   }
   if (missingModel(plugins)) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
   return ok(true);
+}
+
+// Los instalados con /plugin install. Uno roto no impide arrancar: devuelve qué ha fallado.
+export function loadInstalled(): string[] {
+  const problems: string[] = [];
+  const found = readdirSync(pluginsFolder());
+  if (found.isOk() == false) return problems;
+  const names: string[] = found.value().filter((name: string): boolean => name.startsWith(".") == false);
+  names.sort();
+  for (const name of names) {
+    const path: string = pluginsFolder() + "/" + name + "/plugin.so";
+    if (existsSync(path) == false) continue;
+    const added = addPlugin(path, false, true);
+    if (added.isOk() == false) problems.push(`no se carga el plugin ${name}: ${added.error()} (/plugin update ${name} o /plugin remove ${name})`);
+  }
+  return problems;
 }
 
 // Lee las opciones y devuelve los plugins que hay que cargar.

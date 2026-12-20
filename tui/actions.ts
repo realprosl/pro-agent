@@ -11,10 +11,11 @@
 // Cada línea que escribe un proceso llega al servicio event:<nombre> como "line\\n<texto>",
 // y al acabar, "exit\\n<errores>". La respuesta son más registros.
 import { parseTranscript } from "../common";
-import { callService, hasService, pluginPathOf, servicesOf } from "./registry";
+import { callService, hasService, pluginPathOf, reapplyModel, servicesOf } from "./registry";
 import { startWorker, stopWorker, workerNames } from "./workers";
 import { subagentProgram } from "./subagent";
 import { addEntry } from "./state";
+import { refreshSystem } from "./system";
 import { submit } from "./agent";
 import { insertText, activity } from "./ui";
 
@@ -55,4 +56,14 @@ export function ask(service: string, payload: string): boolean {
 export function bootPlugins(names: string[]): void {
   for (const name of workerNames()) { if (hasService("event:" + name) == false) stopWorker(name); }
   for (const name of servicesOf("boot:")) { if (names.length == 0 || names.includes(name)) ask("boot:" + name, ""); }
+}
+
+// Se ha puesto, cambiado o quitado un plugin: lo que hay que rehacer, y contarlo.
+export function changed(result: Result<string, string>, what: string): void {
+  if (result.isOk() == false) { addEntry("error", result.error()); return; }
+  const problem: string = reapplyModel();
+  refreshSystem();
+  addEntry("info", `${result.value()}: ${what}`);
+  if (problem.length > 0) addEntry("error", problem);
+  bootPlugins([result.value()]);
 }

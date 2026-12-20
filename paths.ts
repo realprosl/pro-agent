@@ -45,6 +45,9 @@ export function resolveInside(root: string, wanted: string): Result<string, stri
   return ok(real);
 }
 
+/** Los plugins instalados con /plugin install, cada uno en su carpeta (plugin.so, src y origen). */
+export function pluginsFolder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/plugins"; }
+
 /** Donde el núcleo guarda enteras las salidas largas (tui/output.ts). */
 export function outputsFolder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/outputs"; }
 
