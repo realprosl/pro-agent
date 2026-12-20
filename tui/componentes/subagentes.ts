@@ -1,4 +1,4 @@
-// La barra de la izquierda: un componente por cada agente encargado, uno debajo de otro.
+// La barra de la derecha: un componente por cada agente encargado, uno debajo de otro.
 import { View, Color, component, theme, useTerminalSize, Box, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
 import { Subagent, subagents, sidebarWidth, minWidth } from "../subagents";
 import { clean, wrapLines } from "../wrap";

@@ -28,14 +28,14 @@ export function App(): View {
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
 
   return Row({ gap: 1 },
-    component("subagentes", BarraLateral),
     Marco({ width: width, height: height, scroll: scroll.get() },
       component("conversacion", Conversacion),
       Column({ width: width },
         component("encargo", SubagenteEstrecho),
         component("estado", Estado),
         component("abajo", Abajo),
-        component("pie", Pie))));
+        component("pie", Pie))),
+    component("subagentes", BarraLateral));
 }
 
 // La pregunta de permiso o el recuadro para escribir. La entrada usa keepAlive

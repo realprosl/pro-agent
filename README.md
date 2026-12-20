@@ -120,7 +120,7 @@ vuelve la conclusión. Puede leer y buscar, no cambiar nada.
 
 ### Barra de agentes
 
-Al encargar algo aparece una barra a la izquierda con un componente por agente, uno debajo de otro, que cuenta en vivo lo
+Al encargar algo aparece una barra a la derecha con un componente por agente, uno debajo de otro, que cuenta en vivo lo
 que hace (`tui/componentes/subagentes.ts`). El que trabaja ocupa el sitio libre y los terminados se encogen; si no
 caben, se quitan los más antiguos. `ctrl+b` la oculta, y `/clear` y `/new` la vacían. Con menos de 80 columnas no hay barra
 y el que trabaja se ve encima del recuadro de escribir. Los agentes van de uno en uno, no a la vez.

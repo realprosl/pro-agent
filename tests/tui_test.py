@@ -663,14 +663,14 @@ except subprocess.TimeoutExpired: code = 0; gone_reader.kill()
 check("si nadie lee, se para", code != 0 and not os.path.exists(work + "/nadie-mira.txt"))
 
 # La barra de agentes.
-side = lambda: [row[:30] for row in s.text().split("\n")]
+side = lambda: [row[60:] for row in s.text().split("\n")]
 def panel(title): return next((i for i, row in enumerate(side()) if row.startswith("╭") and title in row), -1)
 pid, fd, s = start(); wait(fd, s, "herramientas:")
-check("sin agentes no hay barra", side()[-5].startswith("╭") or "╭" not in "".join(side()[:20]), s)
+check("sin agentes no hay barra", "╭" not in "".join(side()[:20]), s)
 send(fd, script(["agent", {"prompt": "busca la primera"}], ["agent", {"prompt": look}]) + "\r")
-check("los agentes salen a la izquierda, uno debajo de otro", wait(fd, s, "guion acabado") and settle(lambda: wait(fd, s, "✓ terminado · 1", 1)) and 0 == panel("busca la") < panel("guion [["), s)
+check("los agentes salen a la derecha, uno debajo de otro", wait(fd, s, "guion acabado") and settle(lambda: wait(fd, s, "✓ terminado · 1", 1)) and 0 == panel("busca la") < panel("guion [["), s)
 check("cada uno con lo suyo", "eco: busca la primera" in "".join(side()[:panel("guion [[")]).replace(" │", "") and any("una pista" in row for row in side()[panel("guion [["):]), s)
-check("y la conversación, a la derecha", any("│ guion acabado" in row[31:] for row in s.text().split("\n")), s)
+check("y la conversación, a la izquierda", any("│ guion acabado" in row[:59] for row in s.text().split("\n")), s)
 send(fd, "\x02"); check("ctrl+b la oculta", settle(lambda: not wait(fd, s, "terminado", 0.2)), s)
 send(fd, "\x02"); check("y la vuelve a enseñar", wait(fd, s, "✓ terminado"), s)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, 70, 0, 0)); check("en una terminal estrecha no hay barra", settle(lambda: not wait(fd, s, "terminado", 0.2)), s)
