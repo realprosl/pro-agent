@@ -75,9 +75,10 @@ la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
 - Escucha solo en este equipo (puerto 4747 o el siguiente libre) y la dirección lleva una clave.
   **Quien la tenga puede ejecutar órdenes en este equipo**: no la compartas. Para usarlo desde
   otro equipo, `ssh -L 4747:127.0.0.1:4747 equipo`.
-- Por ahora no se pegan imágenes en la página (el portapapeles es el del navegador, no el de
-  este equipo); `@ruta` y `/attach` sí funcionan. Los paneles de los plugins se ven, con el
-  tamaño del terminal si está abierto.
+- Una imagen se adjunta pegándola, soltándola sobre la página o con 📎 (en el móvil, desde la
+  galería o la cámara). Sube a este equipo y la trata el plugin `attach`, como en el terminal:
+  otro tipo de archivo pasa a `@ruta`. Hasta 25 MB cada uno.
+- Los paneles de los plugins se ven, con el tamaño del terminal si está abierto.
 
 
 Un plugin puede tener un panel, que aparece al cargarlo y desaparece al quitarlo. El plugin `git` trae uno: la rama, lo que

@@ -1,6 +1,6 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, theme, useSignal, useKey, usePaste, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
+import { View, PastedFile, theme, useSignal, useKey, usePaste, useFiles, FilePicker, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
 import { useMainWidth } from "../subagents";
 import { clase, enWeb } from "../estilos";
 import { sliceVisible } from "easy-ui/lib/ansi";
@@ -61,6 +61,9 @@ export function Entrada(): View {
     return true;
   });
   useKey("ctrl+v", () => { askInput("input:clipboard", ""); });
+  // En la web: lo pegado, soltado o elegido llega ya guardado en este equipo, y se trata como
+  // en el terminal un fichero soltado: una imagen se adjunta y lo demás pasa a @ruta.
+  useFiles((files: PastedFile[]) => { for (const file of files) askInput("input:paste", file.path); });
   useKey("ctrl+x", () => { dropLastAttachment(); });
 
   const model: string = modelName.get();
@@ -70,7 +73,8 @@ export function Entrada(): View {
     Box({ width: FILL, focused: true, title: enWeb() ? model : cabecera(model, projectPath(), width - 6), footer: enWeb() ? projectPath() : "", style: clase("entrada") },
       Row({ gap: 0 },
         IconoEstado(),
-        TextInput({ bind: draft, onSubmit: send, placeholder: "escribe una petición o /help" }))));
+        TextInput({ bind: draft, onSubmit: send, placeholder: "escribe una petición o /help" }),
+        FilePicker({}, Text("📎", { style: clase("clip") })))));
 }
 
 // Lo que va en el borde de arriba: el modelo a la izquierda y la carpeta a la
