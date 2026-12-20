@@ -1,6 +1,6 @@
 // Los agentes encargados en esta conversación, para la barra lateral. Cada uno lleva sus
 // propias señales: al avanzar solo se rehace su componente.
-import { Signal, signal, useTerminalSize } from "easy-tui/tui";
+import { Signal, signal, useScreenSize } from "easy-ui/ui";
 import { charStart } from "../common";
 import { panelRows } from "./panels";
 
@@ -54,7 +54,7 @@ export function sidebarWidth(columns: number): number {
 
 // Lo que queda para la conversación.
 export function useMainWidth(): number {
-  const [columns, rows] = useTerminalSize();
+  const [columns, rows] = useScreenSize();
   const side: number = sidebarWidth(columns);
   return side == 0 ? columns : columns - side - 1;
 }

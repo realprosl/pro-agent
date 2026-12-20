@@ -1,16 +1,20 @@
 // pro-agent: agente de programación en la terminal (estilo Pi) sobre easy-tui.
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
+//   pro-agent --web [--port n]                        en el navegador, sin terminal
 //   pro-agent -p "petición" [--json] [--progress]     responde y sale (ver headless.ts)
-import { mount, setTheme, darkTheme, Theme, Color } from "easy-tui/tui";
+import { mount, setTheme, darkTheme, Theme, Color } from "easy-ui/tui";
 import { line } from "../views";
+import { parseInt } from "estatic:number";
 import { argument, argumentCount, exitProcess } from "estatic:process";
 import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
 import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
 import { App } from "./app";
-import { setProject } from "./ui";
+import { startWeb } from "../web/server";
+import { setWeb } from "./commands";
+import { setProject, useTerminal } from "./ui";
 import { bootPlugins } from "./actions";
 import { syncPanels } from "./panels";
 import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled } from "./registry";
@@ -45,6 +49,8 @@ let models: string[] = [];
 let listModels: boolean = false;
 let rules: string = "";
 let worker: string[] = [];
+let web: boolean = false;
+let port: number = 0;
 const usage: string = `uso: pro-agent [opciones]
        pro-agent -p "petición" [opciones]     responde y sale; con "-" la lee de la entrada
 
@@ -53,6 +59,8 @@ const usage: string = `uso: pro-agent [opciones]
   --models              enseña los guardados y sale
   --allow regla         permite sin preguntar, p. ej. --allow 'bash(npm test:*)'
   --yes                 no pregunta nada
+  --web                 en el navegador en vez de en el terminal (desde él, /web)
+  --port n              en qué puerto (4747, o el siguiente que esté libre)
   --json                con -p, la respuesta en JSON (result, error y tokens)
   --progress            con -p, enseña también lo que va haciendo (razonamiento, herramientas
                         y resultados); con --json, un objeto por línea y el último es la respuesta
@@ -63,6 +71,8 @@ for (let i = 1; i < argumentCount(); i++) {
   if (arg == "--continue" || arg == "-c") resume = true;
   else if (arg == "--yes") yes = true;
   else if (arg == "--json") asJson = true;
+  else if (arg == "--web") web = true;
+  else if (arg == "--port" && i + 1 < argumentCount()) { i++; port = parseInt(argument(i)); }
   else if (arg == "--progress") progress = true;
   else if (arg == "--no-session") stopSaving();
   else if ((arg == "-p" || arg == "--print") && i + 1 < argumentCount()) { i++; headless = true; prompt = argument(i); }
@@ -115,7 +125,7 @@ for (let i = 0; i < models.length; i++) {
 }
 if (headless && modelProblem.length > 0) fail(modelProblem);
 if (yes) { allowAll(); setUnattended(); }
-if (headless == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o -p \"petición\")");
+if (headless == false && web == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o --web, o -p \"petición\")");
 setSelf(shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
 cleanOutputs();
 
@@ -135,7 +145,7 @@ if (resume && resumeSession(system)) {
 }
 else newSession(system);
 // El inicio: qué se puede hacer desde aquí.
-const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
+const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin /web ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
 addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
@@ -156,5 +166,13 @@ else {
     const proposal: string = takeProposal();
     if (proposal.length > 0) propose(proposal);
   }, 50);
-  mount(App);
+  if (web) {
+    const url = startWeb(port);
+    if (url.isOk() == false) fail(url.error());
+    print("pro-agent está en " + url.value() + "\nctrl+c lo cierra. Quien tenga esa dirección puede ejecutar órdenes en este equipo.");
+  } else {
+    useTerminal();
+    setWeb((): Result<string, string> => startWeb(port));
+    mount(App);
+  }
 }

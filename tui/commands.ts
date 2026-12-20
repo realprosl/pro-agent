@@ -1,5 +1,5 @@
 // Órdenes que empiezan por "/".
-import { exit } from "easy-tui/tui";
+import { exit } from "easy-ui/ui";
 import { addEntry, clearScreen } from "./state";
 import { clearSubagents } from "./subagents";
 import { reset, compact, phase } from "./agent";
@@ -7,13 +7,23 @@ import { toolNames, commandNames, selectModel } from "./registry";
 import { answerProposal } from "./proposal";
 import { pluginCommand, hasCommand, runPlugin } from "./plugin_commands";
 
+// Abre la versión web y devuelve su dirección. La pone main.ts.
+let openWeb: () => Result<string, string> = (): Result<string, string> => err<string>("no hay versión web");
+export function setWeb(open: () => Result<string, string>): void { openWeb = open; }
+
 export function runCommand(line: string): void {
   const space: number = line.indexOf(" ");
   const name: string = space < 0 ? line : line.substring(0, space);
   const argument: string = space < 0 ? "" : line.substring(space + 1).trim();
   if (name == "/quit" || name == "/exit") { exit(); return; }
   if (name == "/help") {
-    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
+    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /web  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
+    return;
+  }
+  if (name == "/web") {
+    const open = openWeb;
+    const url = open();
+    addEntry(url.isOk() ? "info" : "error", url.isOk() ? `ábrelo en el navegador: ${url.value()}` : url.error());
     return;
   }
   if (name == "/tools") { addEntry("info", `herramientas: ${toolNames()}`); return; }

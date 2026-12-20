@@ -1,5 +1,5 @@
 // Dos componentes del pie: lo gastado y la suscripción. Cada uno sigue solo sus señales.
-import { View, theme, Row, Text, Meter, Empty, Variant, variantColor } from "easy-tui/tui";
+import { View, theme, Row, Text, Meter, Empty, Variant, variantColor } from "easy-ui/ui";
 import { useMainWidth } from "../subagents";
 import { Spent, Quota, spent, quotas, minute } from "../usage";
 

@@ -1,19 +1,21 @@
 // Los paneles de los plugins: el borde y el sitio los pone el core; lo de dentro, el plugin.
-import { Key, View, component, useEffect, useFocus, useTerminalSize, Box, Column, Lines, Modal, Empty } from "easy-tui/tui";
+import { Key, View, component, useEffect, useFocus, useScreenSize, FILL, Box, Column, Lines, Modal, Empty } from "easy-ui/ui";
 import { phase } from "../agent";
 import { perform } from "../actions";
+import { enWeb } from "../estilos";
+import { hasTerminal } from "../ui";
 import { Panel, panels, layoutPanels, windowPanels, closeWindow, typeInWindow } from "../panels";
 import { barWidth, subagents, useMainWidth } from "../subagents";
 
-export function Paneles(place: string, width: number): View {
-  return Column({},
+export function Paneles(place: string): View {
+  return Column({ width: FILL },
     ...panels.get().filter((p: Panel): boolean => p.place == place)
-      .map((p: Panel): View => component(`panel${p.id}`, () => Caja(p, width))));
+      .map((p: Panel): View => component(`panel${p.id}`, () => Caja(p))));
 }
 
-function Caja(panel: Panel, width: number): View {
+function Caja(panel: Panel): View {
   if (panel.rows.get() == 0) return Empty();
-  return Box({ width: width, title: panel.title.get() }, Lines(panel.lines.get()));
+  return Box({ width: FILL, title: panel.title.get() }, Lines(panel.lines.get()));
 }
 
 // La ventana que haya abierta un plugin, encima de todo. Si hay que contestar a un permiso, se
@@ -35,9 +37,11 @@ function Contenido(panel: Panel): View {
   return Lines(panel.lines.get());
 }
 
-// Reparte el sitio cuando cambia algo de lo que depende. No pinta nada.
+// Reparte el sitio cuando cambia algo de lo que depende. No pinta nada. Un panel tiene un solo
+// tamaño: si está el terminal, manda el suyo.
 export function Reparto(): View {
-  const [columns, rows] = useTerminalSize();
+  if (enWeb() && hasTerminal()) return Empty();
+  const [columns, rows] = useScreenSize();
   const main: number = useMainWidth();
   const bar: number = barWidth(columns);
   const all: Panel[] = panels.get();

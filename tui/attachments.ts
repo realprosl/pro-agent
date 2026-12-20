@@ -4,7 +4,7 @@
 //   input:message    el texto al enviarlo
 // Responde registros: image ("nombre\nmime\nruta"), file ("nombre\ntexto"), text (para
 // la entrada) y error. "" = no es cosa suya.
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 import { parseTranscript } from "../common";
 import { callService, hasService } from "./registry";
 import { addEntry } from "./state";

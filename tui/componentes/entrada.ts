@@ -1,8 +1,9 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
 // líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, theme, useSignal, useKey, usePaste, visibleWidth, Box, Column, Row, Text, TextInput, Empty } from "easy-tui/tui";
+import { View, theme, useSignal, useKey, usePaste, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
 import { useMainWidth } from "../subagents";
-import { sliceVisible } from "easy-tui/lib/ansi";
+import { clase, enWeb } from "../estilos";
+import { sliceVisible } from "easy-ui/lib/ansi";
 import { IconoEstado } from "./icono";
 import { runCommand } from "../commands";
 import { submit } from "../agent";
@@ -62,13 +63,14 @@ export function Entrada(): View {
   useKey("ctrl+v", () => { askInput("input:clipboard", ""); });
   useKey("ctrl+x", () => { dropLastAttachment(); });
 
-  return Column({ width: width },
+  const model: string = modelName.get();
+  return Column({ width: FILL },
     Adjuntos(attached.get()),
     ...above.get().map((line: string): View => Text(`    ${line}`, { color: theme().muted })),
-    Box({ width: width, focused: true, title: cabecera(modelName.get(), projectPath(), width - 6) },
+    Box({ width: FILL, focused: true, title: enWeb() ? model : cabecera(model, projectPath(), width - 6), footer: enWeb() ? projectPath() : "", style: clase("entrada") },
       Row({ gap: 0 },
         IconoEstado(),
-        TextInput({ bind: draft, onSubmit: send, width: width - 6, placeholder: "escribe una petición o /help" }))));
+        TextInput({ bind: draft, onSubmit: send, placeholder: "escribe una petición o /help" }))));
 }
 
 // Lo que va en el borde de arriba: el modelo a la izquierda y la carpeta a la

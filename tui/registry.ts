@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from "estatic:fs";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 import { line } from "../views";
 import { option } from "../common";
 import { pluginsFolder } from "../paths";

@@ -850,9 +850,10 @@ close(pid, fd)
 p = script(["plugin", {"name": "otro", "code": hello}]); r = run("--yes", "-p", p)
 check("sin pantalla no se ofrece ni funciona", "plugin" not in [t["function"]["name"] for t in last_request()["tools"]] and "nadie puede aceptarlos" in results(p)[-1] and not os.path.exists(mine + "/otro"))
 guide = re.findall(r"```ts\n(.*?)```", open(here + "/docs/plugins.md").read(), re.S); built = []
+easy = [here + "/.build/deps/" + d for d in os.listdir(here + "/.build/deps") if d.startswith("easy-ui@")][0]
 for i, code in enumerate(guide):
     put(home + "/guia%d/plugin.ts" % i, code)
-    built.append(subprocess.run(["etsc", "plugin.ts", "--check", "--no-progress", "--alias", "pro-agent", here, "--alias", "easy-tui", [here + "/.build/deps/" + d for d in os.listdir(here + "/.build/deps") if d.startswith("easy-tui@")][0]], cwd=home + "/guia%d" % i, capture_output=True).returncode)
+    built.append(subprocess.run(["etsc", "plugin.ts", "--check", "--no-progress", "--alias", "pro-agent", here, "--alias", "easy-ui", easy, "--alias", "easy-tui", easy], cwd=home + "/guia%d" % i, capture_output=True).returncode)
 check("los ejemplos de la guía compilan", built == [0, 0, 0, 0])
 shutil.rmtree(mine)
 

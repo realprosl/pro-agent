@@ -1,6 +1,6 @@
 // El bucle  modelo -> herramientas -> modelo, sin bloquear: cada paso termina
 // en una función que arranca el siguiente.
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record, cleanUtf8 } from "../common";
 import { addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
@@ -32,6 +32,8 @@ export const retryNote = signal<string>("");
 /** Por qué se pregunta ("" si es lo normal) y qué reglas lo permitirían siempre, una por línea. */
 export const askReason = signal<string>("");
 export const offer = signal<string>("");
+/** Cuál es la pregunta de ahora. Cada respuesta dice a cuál contesta. */
+export const question = signal<number>(0);
 /** Se está resumiendo la conversación. */
 export const summarizing = signal(false);
 
@@ -519,7 +521,7 @@ function nextCall(): void {
       continue;
     }
     const verdict: string = decide();
-    if (verdict == "ask") { phase.set("confirm"); return; }   // se ve en la pregunta
+    if (verdict == "ask") { question.set(question.peek() + 1); phase.set("confirm"); return; }   // se ve en la pregunta
     showCall();
     if (verdict.length > 0) { finishCall(verdict); continue; }
     if (execute() == false) return;
@@ -555,8 +557,9 @@ export function submit(text: string, files: Attachment[]): void {
 }
 
 // Respuesta a "¿ejecutar?": "y" sí, "a" siempre en esta sesión, "p" siempre en este proyecto, "n" no.
-export function answerConfirmation(choice: string): void {
-  if (phase.peek() != "confirm") return;
+// `id` es la pregunta a la que contesta: si ya no es esa, no vale.
+export function answerConfirmation(choice: string, id: number): void {
+  if (phase.peek() != "confirm" || question.peek() != id) return;
   if ((choice == "a" || choice == "p") && offer.peek().length == 0) return;
   showCall();
   if (choice == "n") {
@@ -568,6 +571,9 @@ export function answerConfirmation(choice: string): void {
   if (choice == "p") remember("project");
   if (execute()) nextCall();
 }
+
+/** Cancela si se sigue preguntando lo mismo. */
+export function cancelConfirmation(id: number): void { if (phase.peek() == "confirm" && question.peek() == id) abort(); }
 
 // Cancela lo que esté en marcha; lo que quedaba en cola vuelve a la entrada.
 export function abort(): void {
