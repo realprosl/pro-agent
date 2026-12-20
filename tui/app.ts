@@ -8,10 +8,11 @@ import { Entrada } from "./componentes/entrada";
 import { BarraLateral, SubagenteEstrecho } from "./componentes/subagentes";
 import { Estado, Pie } from "./componentes/estado";
 import { abort, phase } from "./agent";
+import { runCommand } from "./commands";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
-import { options, closeChoice } from "./choice";
+import { options, choosing, cancelChoice } from "./choice";
 import { pluginKeys } from "./registry";
 import { scroll, expanded } from "./ui";
 import { sidebar, useMainWidth } from "./subagents";
@@ -26,7 +27,10 @@ export function App(): View {
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
   // Primero, lo que tenga entre manos un plugin.
-  useKey("escape", () => { if (closeChoice() == false && ask("key:escape", "") == false) abort(); });
+  useKey("escape", () => {
+    if (choosing()) { const order: string = cancelChoice(); if (order.length > 0) runCommand(order); }
+    else if (ask("key:escape", "") == false) abort();
+  });
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
 
   return Row({ gap: 1 },

@@ -55,8 +55,8 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos). Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+sistema), `proc.ts` (procesos). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -221,6 +221,32 @@ otra persona para tu agente: léela antes. Su código solo se ejecuta con `bash`
 Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib`, `g++` y `curl`. Pruebas: `./test.sh`
 (además necesita `python3`).
 
+## Instalar un plugin
+
+```
+/plugin install usuario/repo [nombre]     también una URL de Git o ./carpeta
+/plugin update nombre
+/plugin remove nombre
+```
+
+Descarga el código, enseña de qué commit es y dónde leerlo, y **pregunta antes de compilar**. Si compila y carga, funciona al
+momento y se carga solo las próximas veces. Queda en `~/.pro-agent/plugins/<nombre>`. No puede ocupar el sitio de otro plugin,
+y si una actualización falla sigue la que había. Hace falta `etsc` en el `PATH` y las fuentes de pro-agent junto a `build/`.
+
+Para publicar uno: un repositorio con `plugin.ts` en la raíz, o `plugins/*.ts` si son varios. Las ayudas de pro-agent se
+importan como `pro-agent/common`, `pro-agent/views`…, y si hay `estatic.config.json` se usa, con sus dependencias.
+
+```ts
+import { parseTranscript } from "pro-agent/common";
+
+@dlexport("plugin_info") function info(): string { return "eco\ncommand:eco\ncommand:eco: repite lo que escribes"; }
+
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  const parsed = parseTranscript(payload);
+  return parsed.isOk() ? ok("done\n" + parsed.value().contents[0]) : err<string>(parsed.error());
+}
+```
+
 ## Escribir un plugin
 
 Un plugin es una **lógica** y, si la necesita, una **vista**. Es un fichero `.ts` en `plugins/` que exporta
@@ -275,4 +301,4 @@ con `@dlexport`:
 
 - Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
   confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
-- `/plugin load` solo lo escribe la persona; el modelo no puede cargar plugins por su cuenta. Solo Linux y macOS (probado en Linux).
+- `/plugin load` y `/plugin install` solo los escribe la persona; el modelo no puede cargar plugins por su cuenta. Solo Linux y macOS (probado en Linux).

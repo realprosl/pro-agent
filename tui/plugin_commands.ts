@@ -7,21 +7,15 @@ import { addEntry } from "./state";
 import { runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
 import { openChoice } from "./choice";
-import { bootPlugins } from "./actions";
+import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
+import { changed } from "./actions";
 import { refreshSystem } from "./system";
-import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, reapplyModel, savedModel } from "./registry";
+import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, savedModel } from "./registry";
 
 // Ruta absoluta de lo que se escribe en la entrada (admite "~/").
 function absolute(path: string): string {
   const r = spawnSync("/bin/sh", ["-c", "case $1 in '~/'*) set -- \"$HOME/${1#??}\";; esac; realpath -- \"$1\"", "sh", path]);
   return r.status == 0 ? r.stdout.trim() : "";
-}
-
-function changed(result: Result<string, string>, what: string): void {
-  if (result.isOk() == false) { addEntry("error", result.error()); return; }
-  refreshSystem();
-  addEntry("info", `${result.value()}: ${what}`);
-  bootPlugins([result.value()]);
 }
 
 export function pluginCommand(text: string): void {
@@ -39,11 +33,15 @@ export function pluginCommand(text: string): void {
     const path: string = pluginPath(rest);
     if (path.length == 0) { addEntry("error", `no hay ningún plugin ${rest}`); return; }
     changed(addPlugin(path, true, false), "recargado");
-    reapplyModel();
     return;
   }
   if (words[0] == "unload" && rest.length > 0) { changed(removePlugin(rest), "descargado"); return; }
-  addEntry("error", "uso: /plugin · /plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
+  if (words[0] == "install") { installPlugin(words.slice(1).join(" ")); return; }
+  if (words[0] == "confirm") { confirmInstall(); return; }
+  if (words[0] == "discard") { discardInstall(); return; }
+  if (words[0] == "update" && rest.length > 0) { updatePlugin(rest); return; }
+  if (words[0] == "remove" && rest.length > 0) { uninstallPlugin(rest); return; }
+  addEntry("error", "uso: /plugin · /plugin install usuario/repo [nombre] · /plugin update nombre · /plugin remove nombre\n/plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
 }
 
 export function hasCommand(name: string): boolean { return hasService("command:" + name); }

@@ -703,6 +703,8 @@ send(fd, script(["agent", {"prompt": "quién eres"}]) + "\r"); wait(fd, s, "guio
 check("un agente encargado usa el mismo modelo", [q["model"] for q in map(json.loads, open(log)) if q["messages"][-1]["content"] == "quién eres"] == ["fake-2"], s)
 send(fd, "/plugin reload llm-openai\r"); wait(fd, s, "recargado"); send(fd, "tras recargar\r")
 check("al recargar el plugin sigue el mismo", wait(fd, s, "eco: tras recargar") and asked() == "fake-2", s)
+shutil.copy(here + "/build/libllm_openai.so", home + "/otro_llm.so"); send(fd, "/plugin load %s/otro_llm.so --replace\r" % home); wait(fd, s, "otro_llm.so» a tui"); send(fd, "tras cambiarlo\r")
+check("y al cambiarlo por otro, también", wait(fd, s, "eco: tras cambiarlo") and asked() == "fake-2" and "─ otro (fake-2) ─" in s.text(), s)
 send(fd, "/model base\r"); wait(fd, s, "modelo: fake\n"); send(fd, "con el primero\r"); check("base vuelve al de la configuración, con su clave", wait(fd, s, "bad key"), s)
 send(fd, "/models default otro\r"); check("se puede elegir con cuál empezar", wait(fd, s, "se empieza con otro"), s)
 close(pid, fd)
@@ -717,6 +719,44 @@ run("--allow", "bash", "-p", see, env=other); check("bash no ve las claves de lo
 pid, fd, s = start(); check("si al de por defecto le falta la clave, avisa y sigue con el de la configuración", wait(fd, s, "falta la variable de entorno OTRA_CLAVE") and "─ fake ─" in s.text(), s)
 send(fd, "/models remove otro\r"); check("se quita", wait(fd, s, "Quitado otro") and "otro" not in open(home + "/.pro-agent/models").read(), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models")
+
+# /plugin install.
+def source(name, says): return """import { parseTranscript } from "pro-agent/common";
+@dlexport("plugin_info") function info(): string { return "%s\\ncommand:%s"; }
+@dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  return ok("done\\n%s " + parseTranscript(payload).value().contents[0]);
+}
+""" % (name, name, says)
+def commit(folder):
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", "-C", folder, *args], check=True)
+one = home + "/repos/saluda"; several = home + "/repos/varios"; mine = home + "/.pro-agent/plugins"; tmp = home + "/.pro-agent/tmp"
+put(one + "/plugin.ts", source("saluda", "hola")); commit(one)
+put(several + "/plugins/uno.ts", source("uno", "soy uno")); put(several + "/plugins/pisa.ts", source("models", "pisado")); commit(several)
+def yes(): wait(fd, s, "¿Compilar e instalar"); send(fd, "\x1b[B"); wait(fd, s, "› Instalar", 2); send(fd, "\r")
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+send(fd, "/plugin install file://%s\r" % one)
+check("antes de compilar pregunta, y por defecto es que no", wait(fd, s, "¿Compilar e instalar saluda") and "› No" in s.text() and "1 fichero .ts" in s.text(), s)
+send(fd, "\x1b"); check("esc no instala nada ni deja la descarga", wait(fd, s, "saluda: no se instala") and not os.path.exists(mine) and not os.listdir(tmp), s)
+send(fd, "/plugin install file://%s\r" % one); yes()
+check("lo compila y lo carga", wait(fd, s, "saluda: instalado", 60) and os.listdir(mine) == ["saluda"] and not os.listdir(tmp), s)
+send(fd, "/saluda Ana\r"); check("y la orden funciona sin cerrar", wait(fd, s, "hola Ana"), s)
+put(one + "/plugin.ts", "esto no compila"); commit(one); send(fd, "/plugin update saluda\r"); wait(fd, s, "¿Compilar e instalar"); send(fd, "\x1b[B\r")
+check("si lo nuevo no compila, lo dice", wait(fd, s, "no compila", 60), s)
+send(fd, "/clear\r"); send(fd, "/saluda Eva\r"); check("y sigue lo que había", wait(fd, s, "hola Eva") and os.listdir(mine) == ["saluda"], s)
+put(one + "/plugin.ts", source("saluda", "adiós")); commit(one); send(fd, "/plugin update saluda\r"); wait(fd, s, "› No"); send(fd, "\x1b[B\r")
+check("actualiza", wait(fd, s, "saluda: actualizado", 60), s); send(fd, "/saluda Luis\r"); check("y entra el código nuevo", wait(fd, s, "adiós Luis"), s)
+send(fd, "/plugin install file://%s\r" % several); check("si hay varios, los enseña", wait(fd, s, "Hay 2 plugins: pisa, uno"), s)
+send(fd, "/plugin install file://%s pisa\r" % several); yes()
+check("no puede ocupar el sitio de otro", wait(fd, s, "lo ofrecen dos plugins", 60) and os.listdir(mine) == ["saluda"], s)
+send(fd, "/plugin install %s uno\r" % several); yes(); check("también de una carpeta", wait(fd, s, "uno: instalado", 60), s)
+send(fd, "/plugin confirm\r"); check("no se confirma lo que no se ha pedido", wait(fd, s, "no hay ninguna instalación pendiente"), s)
+close(pid, fd)
+put(mine + "/roto/plugin.so", "no es una librería")
+pid, fd, s = start(); check("al abrir se cargan solos, y uno roto no lo impide", wait(fd, s, "no se carga el plugin roto") and "/saluda" in s.text() and "/uno" in s.text(), s)
+send(fd, "/plugin remove saluda\r"); check("se quita", wait(fd, s, "saluda: quitado") and sorted(os.listdir(mine)) == ["roto", "uno"], s)
+send(fd, "/plugin remove roto\r"); check("también el roto", wait(fd, s, "roto: quitado") and os.listdir(mine) == ["uno"], s)
+send(fd, "/plugin remove models\r"); check("pero no los de la configuración", wait(fd, s, "no está instalado con /plugin install"), s)
+close(pid, fd); shutil.rmtree(mine)
 
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))

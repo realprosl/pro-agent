@@ -15,7 +15,8 @@ import { line, field } from "../views";
 import { realPath, resolveInside } from "../paths";
 import { Skill, summary } from "../skills/format";
 import { Found, scan, setProject, home } from "../skills/store";
-import { Request, parseRequest, cloneCommand, installFrom, removeSkill, resources, words } from "../skills/install";
+import { Request, parseRequest, cloneCommand, words } from "../sources";
+import { installFrom, removeSkill, resources } from "../skills/install";
 
 class Args { name: string; file: string | undefined; offset: number | undefined;
   constructor() { this.name = ""; this.file = undefined; this.offset = undefined; } }
@@ -96,7 +97,7 @@ function forget(): void {
 }
 
 function install(text: string, result: string): Result<string> {
-  const parsed = parseRequest(text);
+  const parsed = parseRequest(text, "uso: /skill install <usuario/repo | url | carpeta> [nombre | *] [--project]");
   if (parsed.isOk() == false) return err<string>(parsed.error());
   const request: Request = parsed.value();
   if (request.local) {

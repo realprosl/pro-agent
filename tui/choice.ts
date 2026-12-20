@@ -21,16 +21,25 @@ export function openChoice(text: string, current: string): void {
     const parts: string[] = one.split("\n");
     return { label: parts[0], command: parts[1], detail: parts.slice(2).join(" ") };
   });
-  choiceTitle.set(text.substring(0, eol));
+  offerChoice(text.substring(0, eol), list, current, "");
+}
+
+let onCancel: string = "";
+
+// `cancel` es la orden que se ejecuta al cerrarla sin elegir ("" ninguna).
+export function offerChoice(title: string, list: Option[], current: string, cancel: string): void {
+  onCancel = cancel;
+  choiceTitle.set(title);
   position.set(Math.max(0, list.findIndex((o: Option): boolean => o.label == current)));
   options.set(list);
 }
 
-// Devuelve false si no había nada abierto.
-export function closeChoice(): boolean {
-  if (options.peek().length == 0) return false;
+export function choosing(): boolean { return options.peek().length > 0; }
+
+// Cierra la lista sin elegir y devuelve la orden que toca ("" ninguna).
+export function cancelChoice(): string {
   options.set(nothing);
-  return true;
+  return onCancel;
 }
 
 export function moveChoice(delta: number): void {
@@ -41,6 +50,6 @@ export function moveChoice(delta: number): void {
 // Cierra la lista y devuelve la orden elegida.
 export function takeChoice(): string {
   const command: string = options.peek()[position.peek()].command;
-  closeChoice();
+  options.set(nothing);
   return command;
 }

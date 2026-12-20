@@ -12,7 +12,7 @@ import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./ui";
 import { bootPlugins } from "./actions";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService } from "./registry";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled } from "./registry";
 import { setUnattended } from "./agent";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
@@ -86,6 +86,8 @@ if (worker.length > 0) {
 }
 const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
+const broken: string = loadInstalled().join("\n");
+if (headless && broken.length > 0) printError("pro-agent: " + broken);
 if (listModels) {
   const list = callService("model:list", "");
   if (list.isOk() == false) fail(list.error());
@@ -132,6 +134,7 @@ else newSession(system);
 const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
 addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
 if (modelProblem.length > 0) addEntry("error", modelProblem);
+if (broken.length > 0) addEntry("error", broken);
 
 setInterval(() => { checkDeadline(); }, 200);
 tickMinute();
