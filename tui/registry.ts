@@ -101,22 +101,65 @@ export function callService(service: string, payload: string): Result<string, st
   return callPlugin(handle, service, payload);
 }
 
-// Variables de entorno que no deben ver las órdenes (las claves del modelo).
+// Variables de entorno que no deben ver las órdenes: las claves del modelo y las que
+// digan los plugins (servicios "secrets:…").
 export function hiddenVariables(): string[] {
-  if (shareKey || hasService("llm:secrets") == false) return [];
-  const found = callService("llm:secrets", "");
-  if (found.isOk() == false) return [];
-  return found.value().split(",").filter((name: string): boolean => name.length > 0);
+  if (shareKey) return [];
+  const services: string[] = servicesOf("secrets:").map((name: string): string => "secrets:" + name);
+  if (hasService("llm:secrets")) services.push("llm:secrets");
+  const out: string[] = [];
+  for (const service of services) {
+    const found = callService(service, "");
+    if (found.isOk() == false) continue;
+    for (const name of found.value().split(",")) { if (name.length > 0 && out.includes(name) == false) out.push(name); }
+  }
+  return out;
 }
 
-/** El modelo en uso, para el pie. */
+/** El modelo en uso, como se enseña: "deepseek-flash", o "rápido (deepseek-flash)" si está guardado con otro nombre. */
 export const modelName = signal<string>("?");
 
-// Cambia de modelo ("" = deja el que hay) y devuelve cuál queda.
+// Lo elegido, en orden: un modelo guardado (con sus ajustes) y, encima, un nombre suelto,
+// que solo cambia el modelo y sigue con el mismo proveedor.
+interface Choice { name: string; settings: string; }
+let chosen: Choice[] = [];
+
+/** Los nombres con los que otro pro-agent quedaría igual (--model, uno por cada uno). */
+export function chosenModels(): string[] { return chosen.map((c: Choice): string => c.name); }
+/** El modelo guardado en uso, o "base". */
+export function savedModel(): string { return chosen.length > 0 && chosen[0].settings.length > 0 ? chosen[0].name : "base"; }
+
+function applyModel(choice: Choice): Result<string, string> {
+  if (choice.settings.length > 0 && hasService("llm:use") == false) return err<string>("el plugin del modelo no admite modelos guardados");
+  const model = choice.settings.length > 0 ? callService("llm:use", choice.settings) : callService("llm:model", choice.name);
+  if (model.isOk() == false) return model;
+  const shown: string = choice.settings.length == 0 || choice.name == "base" || choice.name == model.value() ? model.value() : `${choice.name} (${model.value()})`;
+  modelName.set(shown);
+  return ok(shown);
+}
+
+// Cambia de modelo: uno guardado (plugin models) o, si no hay ninguno que se llame así, el
+// nombre que le da el proveedor. "" deja el que hay. Devuelve cómo se enseña el que queda.
 export function selectModel(name: string): Result<string, string> {
-  const model = callService("llm:model", name);
-  if (model.isOk()) modelName.set(model.value());
-  return model;
+  if (name.length == 0) {
+    if (modelName.peek() == "?") return applyModel({ name: "", settings: "" });
+    return ok(modelName.peek());
+  }
+  const found = hasService("model:find") ? callService("model:find", name) : ok<string, string>("");
+  if (found.isOk() == false) return found;
+  const choice: Choice = { name: name, settings: found.value() };
+  const done = applyModel(choice);
+  if (done.isOk() == false) return done;
+  const before: Choice[] = chosen.filter((c: Choice): boolean => c.settings.length > 0);
+  chosen = choice.settings.length > 0 ? [choice] : [...before, choice];
+  return done;
+}
+
+// Al recargar el plugin del modelo, se deja como estaba.
+export function reapplyModel(): void {
+  if (chosen.length == 0) applyModel({ name: "", settings: "" });
+  const all: Choice[] = [...chosen];
+  for (const choice of all) applyModel(choice);
 }
 
 function openPlugin(path: string): Result<Plugin, string> {

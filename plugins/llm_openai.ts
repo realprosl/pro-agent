@@ -13,6 +13,9 @@
 //                   status ("<estado> <segundos>"), finish (por qué terminó) y
 //                   retry (fallo pasajero del proveedor) y notice (aviso para el usuario)
 //   llm:model    "" -> modelo actual; "<nombre>" lo cambia
+//   llm:use      ajustes de un modelo ("clave=valor", uno por línea): model, url, key (variable de la
+//                clave; si hay url y no key, sin clave), context y thinking. Lo que no diga es lo de la
+//                configuración; "base=on" vuelve a ella -> el modelo
 //   llm:context  "" -> tokens que admite el modelo
 //   llm:secrets  "" -> variables de entorno con claves, separadas por comas (bash no las ve)
 //
@@ -41,6 +44,8 @@ let baseUrl: string = "https://api.deepseek.com";
 let keyEnv: string = "DEEPSEEK_API_KEY";
 let thinking: string = "";
 let context: string = "128000";
+// Lo que quedó al configurar, para volver a ello: modelo, url, clave, contexto y thinking.
+let base: string[] = [];
 // La variable del .conf, aunque manden las de OPENAI_*.
 let configKeyEnv: string = "";
 
@@ -52,7 +57,7 @@ let blind: boolean = false;         // el modelo ha rechazado una petición con 
 let sentImages: boolean = false;
 let bodyFile: string = "";
 
-@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:context,llm:secrets\nllm: chat/completions en streaming"; }
+@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:use,llm:context,llm:secrets\nllm: chat/completions en streaming"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "llm_model", "");
@@ -73,8 +78,24 @@ let bodyFile: string = "";
     if (model.length == 0) return err<string>("con OPENAI_BASE_URL hace falta OPENAI_MODEL");
   }
   if (model.length == 0) return err<string>("falta la opción llm_model");
-  while (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+  trimUrl();
+  base = [model, baseUrl, keyEnv, context, thinking];
   return ok("");
+}
+
+function trimUrl(): void { while (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length - 1); }
+
+function use(settings: string): string {
+  const url: string = option(settings, "url", "");
+  model = option(settings, "model", base[0]);
+  baseUrl = url.length > 0 ? url : base[1];
+  // Otro proveedor: la clave del de la configuración no se le manda.
+  keyEnv = url.length > 0 ? option(settings, "key", "none") : base[2];
+  context = option(settings, "context", url.length > 0 ? "128000" : base[3]);
+  thinking = option(settings, "thinking", url.length > 0 ? "" : base[4]);
+  blind = false;
+  trimUrl();
+  return model;
 }
 
 function quoted(s: string): string { return "\"" + jsonEscape(s) + "\""; }
@@ -331,6 +352,7 @@ function event(line: string): Result<string> {
     if (payload.length > 0) { model = payload; blind = false; }
     return ok(model);
   }
+  if (service == "llm:use") return ok(use(payload));
   if (service == "llm:context") return ok(context);
   if (service == "llm:secrets") return ok(configKeyEnv == "none" ? "OPENAI_API_KEY" : configKeyEnv + ",OPENAI_API_KEY");
   return err<string>("servicio desconocido: " + service);

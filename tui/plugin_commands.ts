@@ -6,9 +6,10 @@ import { record } from "../common";
 import { addEntry } from "./state";
 import { runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
+import { openChoice } from "./choice";
 import { bootPlugins } from "./actions";
 import { refreshSystem } from "./system";
-import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, modelName } from "./registry";
+import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, reapplyModel, savedModel } from "./registry";
 
 // Ruta absoluta de lo que se escribe en la entrada (admite "~/").
 function absolute(path: string): string {
@@ -37,9 +38,8 @@ export function pluginCommand(text: string): void {
   if (words[0] == "reload" && rest.length > 0) {
     const path: string = pluginPath(rest);
     if (path.length == 0) { addEntry("error", `no hay ningún plugin ${rest}`); return; }
-    const model: string = modelName.peek();
     changed(addPlugin(path, true, false), "recargado");
-    selectModel(model);
+    reapplyModel();
     return;
   }
   if (words[0] == "unload" && rest.length > 0) { changed(removePlugin(rest), "descargado"); return; }
@@ -53,6 +53,7 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 //   done\n<texto>               se enseña (con su vista, si la tiene)
 //   send\n<mensaje>             se envía al modelo como si lo escribiera el usuario
 //   attach\n<registros>         se adjunta al mensaje que se está escribiendo (attachments.ts)
+//   choose\n<título>\n<registros>  una lista para elegir; cada opción es otra orden (choice.ts)
 //   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
 export function runPlugin(name: string, args: string): void { step(name, record("args", args)); }
 
@@ -73,6 +74,7 @@ function step(name: string, payload: string): void {
   }
   refreshSystem();
   if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
+  if (reply.startsWith("choose\n")) { openChoice(reply.substring(7), savedModel()); return; }
   if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }
   if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
   addEntry("error", "respuesta del plugin no reconocida");

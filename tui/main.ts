@@ -12,7 +12,7 @@ import terminal from "estatic:terminal";
 import { App } from "./app";
 import { setProject } from "./ui";
 import { bootPlugins } from "./actions";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel } from "./registry";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService } from "./registry";
 import { setUnattended } from "./agent";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
@@ -39,14 +39,16 @@ let prompt: string = "";
 let headless: boolean = false;
 let asJson: boolean = false;
 let progress: boolean = false;
-let model: string = "";
+let models: string[] = [];
+let listModels: boolean = false;
 let rules: string = "";
 let worker: string[] = [];
 const usage: string = `uso: pro-agent [opciones]
        pro-agent -p "petición" [opciones]     responde y sale; con "-" la lee de la entrada
 
   -c, --continue        sigue la última sesión de esta carpeta
-  --model nombre        otro modelo
+  --model nombre        otro modelo: uno guardado (/models) o el nombre que le da el proveedor
+  --models              enseña los guardados y sale
   --allow regla         permite sin preguntar, p. ej. --allow 'bash(npm test:*)'
   --yes                 no pregunta nada
   --json                con -p, la respuesta en JSON (result, error y tokens)
@@ -63,7 +65,8 @@ for (let i = 1; i < argumentCount(); i++) {
   else if (arg == "--no-session") stopSaving();
   else if ((arg == "-p" || arg == "--print") && i + 1 < argumentCount()) { i++; headless = true; prompt = argument(i); }
   else if (arg == "--worker" && i + 3 < argumentCount()) { worker = [argument(i + 1), argument(i + 2), argument(i + 3)]; i = i + 3; }   // interno: ver actions.ts
-  else if (arg == "--model" && i + 1 < argumentCount()) { i++; model = argument(i); }
+  else if (arg == "--model" && i + 1 < argumentCount()) { i++; models.push(argument(i)); }
+  else if (arg == "--models") listModels = true;
   else if (arg == "--allow" && i + 1 < argumentCount()) { i++; rules = rules + "allow=" + argument(i) + "\n"; }
   else if (arg == "--config" && i + 1 < argumentCount()) { i++; configPath = argument(i); }
   else {
@@ -83,7 +86,28 @@ if (worker.length > 0) {
 }
 const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
-selectModel(model);
+if (listModels) {
+  const list = callService("model:list", "");
+  if (list.isOk() == false) fail(list.error());
+  print(list.value().replaceAll("\t", "  "));
+  exitProcess(0);
+}
+selectModel("");
+let modelProblem: string = "";
+if (models.length == 0 && hasService("model:default")) {
+  const first = callService("model:default", "");
+  if (first.isOk() && first.value().length > 0) {
+    const done = selectModel(first.value());
+    // Con pantalla se avisa y se sigue con el de la configuración.
+    if (done.isOk() == false) { modelProblem = done.error(); selectModel("base"); }
+  }
+}
+for (let i = 0; i < models.length; i++) {
+  const name: string = "" + models[i];
+  const done = selectModel(name);
+  if (done.isOk() == false) fail(done.error());
+}
+if (headless && modelProblem.length > 0) fail(modelProblem);
 if (yes) { allowAll(); setUnattended(); }
 if (headless == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o -p \"petición\")");
 setSelf(shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
@@ -107,6 +131,7 @@ else newSession(system);
 // El inicio: qué se puede hacer desde aquí.
 const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
 addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
+if (modelProblem.length > 0) addEntry("error", modelProblem);
 
 setInterval(() => { checkDeadline(); }, 200);
 tickMinute();

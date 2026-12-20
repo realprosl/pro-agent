@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "permissions", "skills", "attach", "voice"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "models", "permissions", "skills", "attach", "voice"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -603,7 +603,7 @@ conf = plain_conf
 
 # Modo -p.
 def run(*args, stdin="", env=None, where=None):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}; e.update(HOME=home, DEEPSEEK_API_KEY="test-key", **(env or {}))
+    e = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}; e.update({"HOME": home, "DEEPSEEK_API_KEY": "test-key", **(env or {})})
     return subprocess.run([here + "/build/pro-agent", "--config", where or conf, *args], input=stdin, capture_output=True, text=True, cwd=work, env=e, timeout=40)
 r = run("-p", "hola -p")
 check("-p responde por la salida y sale", r.returncode == 0 and r.stdout == "eco: hola -p\n" and r.stderr == "", None)
@@ -682,6 +682,41 @@ send(fd, script(["agent", {"prompt": "caida"}]) + "\r")
 check("se ve trabajando y sus reintentos", wait(fd, s, "trabajando") and wait(fd, s, "- el modelo no"), s)
 send(fd, "\x1b"); check("esc lo cancela", wait(fd, s, "✗ cancelado"), s)
 close(pid, fd)
+
+# Modelos guardados.
+url = "http://127.0.0.1:" + open(server_port).read()
+other = {"OTRA_CLAVE": "test-key", "DEEPSEEK_API_KEY": "clave-de-deepseek"}
+def asked(): return last_request()["model"]
+pid, fd, s = start(env=other); wait(fd, s, "herramientas:")
+send(fd, "/models\r"); check("sin modelos guardados, dice cómo añadirlos", wait(fd, s, "No hay modelos guardados"), s)
+send(fd, "/models add otro model=fake-2 url=%s key=OTRA_CLAVE context=5000\r" % url); check("guarda uno", wait(fd, s, "Guardado otro"), s)
+send(fd, "/models add sinclave model=fake-3 url=%s key=NO_ESTA\r" % url); check("avisa si falta la variable", wait(fd, s, "Ojo: falta la variable"), s)
+send(fd, "/models add malo model=x url=%s key=sk-1234\r" % url); check("no admite una clave en vez de su variable", wait(fd, s, "no la clave") and "sk-1234" not in open(home + "/.pro-agent/models").read(), s)
+send(fd, "/models add base model=x\r"); check("ni pisar el de la configuración", wait(fd, s, "elige otro nombre"), s)
+send(fd, "/model\r"); check("/model enseña los que hay y empieza en el que se usa", wait(fd, s, "enter elige") and "› base" in s.text() and "falta NO_ESTA" in s.text(), s)
+send(fd, "\x1b"); check("esc cierra la lista", settle(lambda: not wait(fd, s, "enter elige", 0.2)), s)
+send(fd, "/model\r"); wait(fd, s, "enter elige"); send(fd, "\x1b[B"); check("las flechas mueven", wait(fd, s, "› otro"), s)
+send(fd, "\r"); check("enter lo elige y se ve en el borde", wait(fd, s, "modelo: otro (fake-2)") and wait(fd, s, "─ otro (fake-2) ─"), s)
+send(fd, "con el otro\r"); check("y se usa, con su clave", wait(fd, s, "eco: con el otro") and asked() == "fake-2", s)
+send(fd, "/model sinclave\r"); check("no cambia a uno sin clave", wait(fd, s, "falta la variable de entorno NO_ESTA") and "─ otro (fake-2) ─" in s.text(), s)
+send(fd, script(["agent", {"prompt": "quién eres"}]) + "\r"); wait(fd, s, "guion acabado")
+check("un agente encargado usa el mismo modelo", [q["model"] for q in map(json.loads, open(log)) if q["messages"][-1]["content"] == "quién eres"] == ["fake-2"], s)
+send(fd, "/plugin reload llm-openai\r"); wait(fd, s, "recargado"); send(fd, "tras recargar\r")
+check("al recargar el plugin sigue el mismo", wait(fd, s, "eco: tras recargar") and asked() == "fake-2", s)
+send(fd, "/model base\r"); wait(fd, s, "modelo: fake\n"); send(fd, "con el primero\r"); check("base vuelve al de la configuración, con su clave", wait(fd, s, "bad key"), s)
+send(fd, "/models default otro\r"); check("se puede elegir con cuál empezar", wait(fd, s, "se empieza con otro"), s)
+close(pid, fd)
+r = run("-p", "por defecto", env=other); check("-p empieza con el de por defecto", r.stdout == "eco: por defecto\n" and asked() == "fake-2")
+r = run("-p", "uno", "--model", "base"); check("--model elige uno guardado", r.returncode == 0 and asked() == "fake")
+r = run("-p", "dos", "--model", "fake-9"); check("o el nombre que sea, con el mismo proveedor", r.returncode == 0 and asked() == "fake-9")
+r = run("-p", "tres", "--model", "sinclave"); check("y si falta la clave lo dice y no sigue", r.returncode == 1 and "NO_ESTA" in r.stderr)
+r = run("-p", "cuatro", env={"OPENAI_BASE_URL": url, "OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "de-env"}); check("las variables OPENAI_* mandan sobre el de por defecto", asked() == "de-env")
+r = run("--models", env=other); check("--models los enseña", r.returncode == 0 and "otro  fake-2 · 127.0.0.1" in r.stdout and "por defecto" in r.stdout)
+see = script(["bash", {"command": "echo \"[$OTRA_CLAVE]\""}])
+run("--allow", "bash", "-p", see, env=other); check("bash no ve las claves de los guardados", results(see)[-1].strip() == "[]")
+pid, fd, s = start(); check("si al de por defecto le falta la clave, avisa y sigue con el de la configuración", wait(fd, s, "falta la variable de entorno OTRA_CLAVE") and "─ fake ─" in s.text(), s)
+send(fd, "/models remove otro\r"); check("se quita", wait(fd, s, "Quitado otro") and "otro" not in open(home + "/.pro-agent/models").read(), s)
+close(pid, fd); os.remove(home + "/.pro-agent/models")
 
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.
 folder = os.path.join(home, ".pro-agent/sessions", os.path.realpath(work).replace("/", "_"))
