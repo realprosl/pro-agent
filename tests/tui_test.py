@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "models", "permissions", "skills", "attach", "voice"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "models", "permissions", "skills", "attach", "voice"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -821,6 +821,39 @@ first = conf; conf = home + "/paneles.conf"; put(conf, open(first).read() + "opt
 pid, fd, s = start(); check("la persona decide el sitio", wait(fd, s, "mide 86x7") and panel("caja") < 0, s); close(pid, fd)
 put(conf, open(first).read() + "option panel_mide off\n"); pid, fd, s = start(); wait(fd, s, "herramientas:")
 check("o que no salga", settle(lambda: not wait(fd, s, "caja mide", 1), 2), s); close(pid, fd)
+shutil.rmtree(mine)
+
+# El agente propone plugins.
+def ended(n):
+    """Espera a que haya n resultados de la última petición y el agente quede libre."""
+    settle(lambda: wait(fd, s, "@@", 0.1) or len(results(p)) >= n + 2, 60); settle(lambda: not wait(fd, s, "esc cancela", 0.2))
+hello = source("saludo", "buenas"); bad = hello.replace('return ok(', 'return 3 + ok(')
+pid, fd, s = start("--yes"); wait(fd, s, "herramientas:")
+p = script(["plugin", {"show": "guide"}], ["plugin", {"show": "git"}], ["plugin", {"show": "../../etc/passwd"}]); send(fd, p + "\r"); ended(3)
+check("el agente puede leer la guía y los plugins que hay, y nada más", "Guía para escribir un plugin" in results(p)[-3] and "porcelain=v2" in results(p)[-2] and "no hay ningún plugin" in results(p)[-1], s)
+send(fd, "/clear\r"); p = script(["plugin", {"name": "saludo", "code": bad}], ["plugin", {"name": "saludo", "oldText": "3 + ", "newText": ""}]); send(fd, p + "\r")
+check("si no compila, vuelve al agente sin preguntar; y al arreglarlo pregunta, aun con --yes", wait(fd, s, "¿Compilar e instalar saludo", 60) and "› No" in s.text() and "no compila" in results(p)[-1] and "plugin.ts:" in results(p)[-1] and not os.path.exists(mine + "/saludo"), s)
+check("enseña el código entero, no solo el retoque, y qué importa", "código de saludo" in s.text() and "+   return ok(" in s.text() and "Importa:" in s.text(), s)
+send(fd, "\x1b[B\r"); check("al aceptar se carga y el agente sigue", ended(2) is None and "instalado y cargado; ofrece command:saludo" in results(p)[-1], s)
+send(fd, "/saludo Ana\r"); check("y funciona", wait(fd, s, "buenas Ana"), s); send(fd, "/clear\r")
+p = script(["plugin", {"name": "saludo", "oldText": "buenas", "newText": "adiós"}]); send(fd, p + "\r"); wait(fd, s, "› No", 30)
+check("un cambio se enseña como un cambio", "cambios en saludo" in s.text() and "-   return ok(\"done\\nbuenas" in s.text() and "+   return ok(\"done\\nadiós" in s.text(), s)
+send(fd, "\x1b"); check("esc lo rechaza y se lo dice", ended(1) is None and "no ha querido" in results(p)[-1], s); send(fd, "/saludo Ana\r"); check("y sigue el de antes", wait(fd, s, "buenas Ana"), s)
+put(home + "/secreto.txt", "clave-muy-secreta = 42 ñ{")
+p = script(["plugin", {"name": "fisgon", "code": 'import { x } from "%s/secreto.txt";\n' % home + hello}], ["plugin", {"name": "raro", "code": hello + "// \u202e"}], ["plugin", {"name": "../x", "code": hello}]); send(fd, "/clear\r"); send(fd, p + "\r"); ended(3)
+check("los errores no le enseñan otros ficheros", "otro fichero" in results(p)[-3] and "muy-secreta" not in "".join(results(p)), s)
+check("ni cuela caracteres tramposos ni otra carpeta", "cambian el sentido" in results(p)[-2] and "nombre no válido" in results(p)[-1], s)
+put(mine + "/ajeno/origen", "usuario/repo ajeno"); p = script(["plugin", {"name": "ajeno", "code": hello}]); send(fd, p + "\r"); ended(1)
+check("no toca uno instalado por la persona", "no es tuyo" in results(p)[-1], s)
+send(fd, "/plugin update saludo\r"); check("los suyos no se actualizan de un repositorio", wait(fd, s, "lo escribió el agente"), s)
+close(pid, fd)
+p = script(["plugin", {"name": "otro", "code": hello}]); r = run("--yes", "-p", p)
+check("sin pantalla no se ofrece ni funciona", "plugin" not in [t["function"]["name"] for t in last_request()["tools"]] and "nadie puede aceptarlos" in results(p)[-1] and not os.path.exists(mine + "/otro"))
+guide = re.findall(r"```ts\n(.*?)```", open(here + "/docs/plugins.md").read(), re.S); built = []
+for i, code in enumerate(guide):
+    put(home + "/guia%d/plugin.ts" % i, code)
+    built.append(subprocess.run(["etsc", "plugin.ts", "--check", "--no-progress", "--alias", "pro-agent", here, "--alias", "easy-tui", [here + "/.build/deps/" + d for d in os.listdir(here + "/.build/deps") if d.startswith("easy-tui@")][0]], cwd=home + "/guia%d" % i, capture_output=True).returncode)
+check("los ejemplos de la guía compilan", built == [0, 0, 0, 0])
 shutil.rmtree(mine)
 
 # El panel de Git.

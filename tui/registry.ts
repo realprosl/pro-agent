@@ -235,6 +235,12 @@ export function pluginAt(path: string): string {
   return "";
 }
 
+/** Los servicios del plugin cargado desde `path`. */
+export function pluginProvidesAt(path: string): string {
+  for (const plugin of plugins) { if (plugin.path == path) return plugin.services.join(", "); }
+  return "";
+}
+
 export function pluginPath(name: string): string {
   for (const plugin of plugins) { if (plugin.name == name) return plugin.path; }
   return "";

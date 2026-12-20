@@ -25,8 +25,8 @@ interface Pending { name: string; file: string; folder: string; origin: string; 
 const none: Pending = { name: "", file: "", folder: "", origin: "" };
 let pending: Pending = none;
 
-function draft(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/tmp/plugin-" + numberToString(process.pid); }
-function installedAt(name: string): string { return pluginsFolder() + "/" + name; }
+export function draft(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/tmp/plugin-" + numberToString(process.pid); }
+export function installedAt(name: string): string { return pluginsFolder() + "/" + name; }
 
 function forget(): void {
   pending = none;
@@ -42,12 +42,25 @@ function list(program: string, args: string[]): string[] {
   return spawnSync(program, args).stdout.split("\n").filter((line: string): boolean => line.length > 0);
 }
 
-function validName(name: string): boolean {
+export function validName(name: string): boolean {
   return name.length > 0 && name.length <= 64 && name.startsWith(".") == false && name.split("").every((c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-" || c == "_" || c == ".");
 }
 
 // Las fuentes de pro-agent, junto al ejecutable: las ayudas que importan los plugins.
-function sources(): string { return dirname(dirname(subagentProgram()[0])); }
+export function sources(): string { return dirname(dirname(subagentProgram()[0])); }
+
+// Lo que falta para poder compilar, o "".
+export function buildMissing(): string {
+  if (spawnSync("/bin/sh", ["-c", "command -v etsc"]).status != 0) return "para compilar el plugin hace falta etsc en el PATH";
+  return existsSync(sources() + "/common.ts") ? "" : "no están las fuentes de pro-agent en " + sources() + ": hacen falta para compilar plugins";
+}
+
+// Lo que los plugins importan de aquí.
+export function aliases(folder: string): string { return " --alias pro-agent " + shellQuote(sources()) + easyTui(folder); }
+
+export function buildOrder(folder: string, file: string): string {
+  return "cd " + shellQuote(folder) + " && { [ ! -f estatic.config.json ] || etsc install; } && etsc build " + shellQuote(file) + " --shared --no-progress" + aliases(folder) + " --binary " + shellQuote(draft() + "/plugin.so");
+}
 
 // El easy-tui de pro-agent, para los plugins con panel; si el suyo trae otro, manda ese.
 function easyTui(folder: string): string {
@@ -63,8 +76,8 @@ export function installPlugin(text: string): void {
   if (parsed.isOk() == false) { addEntry("error", parsed.error()); return; }
   const request: Request = parsed.value();
   if (request.toProject) { addEntry("error", usage); return; }
-  if (spawnSync("/bin/sh", ["-c", "command -v etsc"]).status != 0) { addEntry("error", "para compilar el plugin hace falta etsc en el PATH"); return; }
-  if (existsSync(sources() + "/common.ts") == false) { addEntry("error", "no están las fuentes de pro-agent en " + sources() + ": hacen falta para compilar plugins"); return; }
+  const missing: string = buildMissing();
+  if (missing.length > 0) { addEntry("error", missing); return; }
   forget();
   let origin: string = text.trim().split(" ")[0];
   let order: string = cloneCommand(request, draft() + "/src");
@@ -125,37 +138,44 @@ export function discardInstall(): void {
 
 export function confirmInstall(): void {
   if (pending.name.length == 0) { addEntry("error", "no hay ninguna instalación pendiente"); return; }
-  const order: string = "cd " + shellQuote(pending.folder) + " && { [ ! -f estatic.config.json ] || etsc install; } && etsc build " + shellQuote(pending.file) + " --shared --no-progress --alias pro-agent " + shellQuote(sources()) + easyTui(pending.folder) + " --binary " + shellQuote(draft() + "/plugin.so");
+  const order: string = buildOrder(pending.folder, pending.file);
   runTask("/plugin install", order, 900, (code: number, output: string, cancelled: boolean): void => {
     if (cancelled) { forget(); return; }
     if (code != 0 || existsSync(draft() + "/plugin.so") == false) { stop("no compila:\n" + output.trim()); return; }
-    settle();
+    const added = settle(pending.name, pending.origin);
+    if (added.isOk() == false) stop(added.error());
+    pending = none;
   });
 }
 
-// Lo compilado ocupa su sitio. Si no carga, vuelve lo que hubiera.
-function settle(): void {
-  const name: string = pending.name;
+// Lo compilado ocupa su sitio y se carga. Si no carga, vuelve lo que hubiera.
+export function settle(name: string, origin: string): Result<string, string> {
   const target: string = installedAt(name);
   const before: string = pluginsFolder() + "/.antes-" + name;
   const update: boolean = existsSync(target);
   rmSync(draft() + "/src/.git", { recursive: true });
   mkdirSync(pluginsFolder(), { recursive: true });
   rmSync(before, { recursive: true });
-  const written: boolean = writeFileSync(draft() + "/origen", pending.origin + "\n").isOk();
+  const written: boolean = writeFileSync(draft() + "/origen", origin + "\n").isOk();
   const kept: boolean = update == false || renameSync(target, before).isOk();
   if (written == false || kept == false || renameSync(draft(), target).isOk() == false) {
     if (update && existsSync(target) == false) renameSync(before, target);
-    stop("no se puede escribir en " + pluginsFolder());
-    return;
+    return err<string>("no se puede escribir en " + pluginsFolder());
   }
-  pending = none;
   const added = addPlugin(target + "/plugin.so", update && pluginAt(target + "/plugin.so").length > 0, false);
   if (added.isOk() == false) {
     rmSync(target, { recursive: true });
     if (update) renameSync(before, target);
-  } else rmSync(before, { recursive: true });
+    return added;
+  }
+  rmSync(before, { recursive: true });
   changed(added, (update ? "actualizado" : "instalado") + `. Se carga solo al abrir pro-agent; para quitarlo, /plugin remove ${name}`);
+  return added;
+}
+
+export function originOf(name: string): string {
+  const origin = readFileSync(installedAt(name) + "/origen");
+  return origin.isOk() ? origin.value().trim() : "";
 }
 
 // La carpeta de un plugin instalado, por su nombre o por el de la carpeta; "" si no está.
@@ -169,6 +189,7 @@ export function updatePlugin(name: string): void {
   const folder: string = folderOf(name);
   const origin = readFileSync(folder + "/origen");
   if (folder.length == 0 || origin.isOk() == false) { addEntry("error", "no está instalado con /plugin install: " + name); return; }
+  if (origin.value().trim() == "agente") { addEntry("error", name + " lo escribió el agente: pídele a él los cambios"); return; }
   installPlugin(origin.value().trim());
 }
 
