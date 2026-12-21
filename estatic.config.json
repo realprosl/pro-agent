@@ -11,6 +11,6 @@
     "linkFlags": ["-Wl,--gc-sections", "-Wl,--as-needed", "-s"]
   },
   "dependencies": {
-    "easy-ui": { "url": "https://github.com/realprosl/easy-ui", "version": "v0.9.0", "commit": "", "global": false }
+    "easy-ui": { "url": "https://github.com/realprosl/easy-ui", "version": "v0.9.0", "commit": "864359c5bcfbf95c225ca36cec5438704ee0334a", "global": false }
   }
 }
