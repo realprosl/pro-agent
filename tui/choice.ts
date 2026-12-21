@@ -1,6 +1,6 @@
 // Algo que elegir de una lista. La pide un plugin desde una orden suya ("choose", ver
 // plugin_commands.ts) y cada opción es otra orden.
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 import { parseTranscript } from "../common";
 
 export interface Option { label: string; command: string; detail: string; }

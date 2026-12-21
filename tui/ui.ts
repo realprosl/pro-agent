@@ -1,5 +1,5 @@
 // Lo que comparten las partes de la pantalla.
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 
 const noLines: string[] = [];
 
@@ -13,6 +13,11 @@ export const scroll = signal<number>(0);
 export const activity = signal<string>("");
 /** Salida completa de las herramientas. */
 export const expanded = signal<boolean>(false);
+
+/** Si además de la web está el terminal. */
+let terminal: boolean = false;
+export function useTerminal(): void { terminal = true; }
+export function hasTerminal(): boolean { return terminal; }
 
 /** La carpeta de trabajo, como se enseña ("~/proyectos/tienda"). */
 let project: string = "";

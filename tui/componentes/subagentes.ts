@@ -1,15 +1,16 @@
 // La barra de la derecha: los paneles de los plugins y, debajo, un componente por cada agente
 // encargado, uno debajo de otro.
-import { View, Color, component, theme, useTerminalSize, Box, Column, Row, Spinner, Text, Empty } from "easy-tui/tui";
+import { View, Color, component, theme, useScreenSize, FILL, Box, Column, LogView, Row, Spinner, Text, Empty } from "easy-ui/ui";
 import { Paneles } from "./paneles";
 import { panelRows } from "../panels";
 import { Subagent, subagents, sidebarWidth, minWidth } from "../subagents";
 import { clean, wrapLines } from "../wrap";
+import { clase, enWeb } from "../estilos";
 
 const smallRows: number = 6;      // los ya terminados: borde, estado y tres líneas
 
 export function BarraLateral(): View {
-  const [columns, rows] = useTerminalSize();
+  const [columns, rows] = useScreenSize();
   const width: number = sidebarWidth(columns);
   if (width == 0) return Empty();
   const all: Subagent[] = subagents.get();
@@ -19,15 +20,15 @@ export function BarraLateral(): View {
   const hidden: number = all.length - shown.length;
   const last: number = shown.length - 1;
   const rest: number = room - 1 - last * smallRows;      // el último, que es el que trabaja, se queda el resto
-  return Column({ width: width },
-    Paneles("right", width),
+  return Column({ width: width, style: clase("barra") },
+    Paneles("right"),
     hidden > 0 ? Text(`… ${hidden} ${hidden == 1 ? "agente" : "agentes"} antes`, { color: theme().muted }) : Empty(),
     ...shown.map((agent: Subagent, i: number): View => component(`${agent.id}`, () => Subagente(agent, width, i == last ? rest : smallRows))));
 }
 
 // En una terminal estrecha, solo el que está trabajando.
 export function SubagenteEstrecho(): View {
-  const [columns, rows] = useTerminalSize();
+  const [columns, rows] = useScreenSize();
   if (columns >= minWidth) return Empty();
   const active: Subagent[] = subagents.get().slice(-1).filter((a: Subagent): boolean => a.state.get() == "running");
   return Column({}, ...active.map((agent: Subagent): View => component(`${agent.id}`, () => Subagente(agent, columns, smallRows))));
@@ -35,7 +36,7 @@ export function SubagenteEstrecho(): View {
 
 function Subagente(agent: Subagent, width: number, rows: number): View {
   const state: string = agent.state.get();
-  return Box({ width: width, title: clean(agent.title), focused: state == "running" },
+  return Box({ width: FILL, title: clean(agent.title), focused: state == "running" },
     Situacion(state, agent.tools.get()),
     Registro(agent.log.get(), width - 4, rows - 3));
 }
@@ -52,6 +53,7 @@ interface Linea { text: string; color: Color; }
 
 // Las últimas `max` líneas de lo que va contando.
 function Registro(log: string, width: number, max: number): View {
+  if (enWeb()) return LogView({ lines: log.trimEnd().split("\n").map((raw: string): string => colorOf(raw) + clean(raw)), height: 12 });
   const lines: Linea[] = [];
   for (const raw of log.trimEnd().split("\n").slice(-max)) {
     const color: Color = colorOf(raw);

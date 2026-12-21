@@ -56,18 +56,19 @@ export function buildMissing(): string {
 }
 
 // Lo que los plugins importan de aquí.
-export function aliases(folder: string): string { return " --alias pro-agent " + shellQuote(sources()) + easyTui(folder); }
+export function aliases(folder: string): string { return " --alias pro-agent " + shellQuote(sources()) + easyUi(folder); }
 
 export function buildOrder(folder: string, file: string): string {
   return "cd " + shellQuote(folder) + " && { [ ! -f estatic.config.json ] || etsc install; } && etsc build " + shellQuote(file) + " --shared --no-progress" + aliases(folder) + " --binary " + shellQuote(draft() + "/plugin.so");
 }
 
-// El easy-tui de pro-agent, para los plugins con panel; si el suyo trae otro, manda ese.
-function easyTui(folder: string): string {
+// El easy-ui de pro-agent, para los plugins con panel; si el suyo trae otro, manda ese. Antes se
+// llamaba easy-tui, y los plugins de entonces siguen valiendo.
+function easyUi(folder: string): string {
   const own = readFileSync(folder + "/estatic.config.json");
-  if (own.isOk() && own.value().includes("easy-tui")) return "";
-  const found: string[] = list("find", [sources() + "/.build/deps", "-maxdepth", "1", "-name", "easy-tui@*"]);
-  return found.length == 0 ? "" : " --alias easy-tui " + shellQuote(found[0]);
+  if (own.isOk() && (own.value().includes("easy-tui") || own.value().includes("easy-ui"))) return "";
+  const found: string[] = list("find", [sources() + "/.build/deps", "-maxdepth", "1", "-name", "easy-ui@*"]);
+  return found.length == 0 ? "" : " --alias easy-ui " + shellQuote(found[0]) + " --alias easy-tui " + shellQuote(found[0]);
 }
 
 export function installPlugin(text: string): void {

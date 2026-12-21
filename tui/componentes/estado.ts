@@ -1,6 +1,5 @@
 // La línea de estado (qué está haciendo) y el pie.
-import { View, component, theme, Row, Spread, Spinner, Text, Empty } from "easy-tui/tui";
-import { useMainWidth } from "../subagents";
+import { View, component, theme, Row, Spread, Spinner, Text, Empty } from "easy-ui/ui";
 import { phase, pendingCall, queue, retryNote, summarizing } from "../agent";
 import { scroll, activity } from "../ui";
 import { Tokens, Suscripcion } from "./uso";
@@ -29,6 +28,5 @@ export function Estado(): View {
 }
 
 export function Pie(): View {
-  const width: number = useMainWidth();
-  return Spread({ width: width }, component("tokens", Tokens), component("suscripcion", Suscripcion));
+  return Spread({}, component("tokens", Tokens), component("suscripcion", Suscripcion));
 }

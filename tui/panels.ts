@@ -8,8 +8,8 @@
 // "width=…\nheight=…" (el alto, como mucho) y el plugin devuelve registros title y buffer,
 // las líneas ya pintadas. Sin líneas, el panel no se ve. Se le vuelve a pedir cuando cambia
 // su tamaño o cuando avisa él con un registro refresh (ver actions.ts).
-import { Key, Signal, signal } from "easy-tui/tui";
-import { fitWidth, visibleWidth } from "easy-tui/lib/ansi";
+import { Key, Signal, signal } from "easy-ui/ui";
+import { fitWidth, visibleWidth } from "easy-ui/lib/ansi";
 import { parseTranscript, record } from "../common";
 import { callService, panelOption, servicesOf } from "./registry";
 import { cleanBuffer } from "./wrap";

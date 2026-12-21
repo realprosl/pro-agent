@@ -1,0 +1,39 @@
+// El aspecto de pro-agent en el navegador, encima del de easy-ui.
+export const estilo: string = `
+body{padding:0}
+:root{--ui-gap-y:.6rem;--lectura:52rem}
+.pagina{height:100dvh}
+.cabecera{padding:.7rem 1.25rem;border-bottom:1px solid var(--ui-selection);flex:none}
+.cuerpo{flex:1 1 0!important;min-height:0;align-items:stretch}
+.principal{height:100%;align-items:center;padding:0 1.25rem .6rem}
+.principal>*,.principal>ui-c>*{width:100%;max-width:var(--lectura)!important}
+.conversacion{flex:1 1 0!important;min-height:0;max-width:none!important;padding:1.25rem 0;display:flex;flex-direction:column;gap:.55rem;align-items:center}
+.conversacion>ui-c>*{width:100%;max-width:var(--lectura)!important;flex:none}
+.usuario{align-self:center;margin:.6rem 0;width:100%;align-items:flex-end!important}
+.usuario>.ui-text{background:var(--ui-selection);padding:.55rem .95rem;border-radius:1.1rem 1.1rem .25rem 1.1rem;max-width:85%}
+.respuesta{gap:.35rem;line-height:1.6}
+.respuesta>.ui-text:empty{min-height:.4rem}
+.titulo{font-size:1.15em;margin-top:.4rem}
+.codigo{font-family:var(--ui-mono);font-size:.88em}
+.bloque{background:var(--ui-surface);width:100%;padding:0 .6rem;margin:-.35rem 0}
+.herramienta{flex-wrap:nowrap;font-size:.95em}
+.margen{border-left:2px solid var(--ui-subtle);padding-left:.8rem;margin-left:.3rem;width:auto!important}
+.recortado{max-height:16rem;overflow:auto}
+.diff{width:100%}
+.add{background:color-mix(in srgb,var(--ui-success) 12%,transparent);width:100%}
+.del{background:color-mix(in srgb,var(--ui-danger) 12%,transparent);width:100%}
+.aviso{font-size:.92em}
+.permiso{background:var(--ui-surface);box-shadow:0 .4rem 1.6rem rgb(0 0 0/.35)}
+.permiso .ui-row{align-items:baseline}
+.entrada{background:var(--ui-surface);border-radius:1rem}
+.entrada .ui-row{align-items:center}
+.entrada .ui-input{background:none;border:0;outline:none;padding:.35rem .3rem;font-size:1.05em}
+.entrada .ui-picker{padding:.3rem .5rem;font-size:1.1em}
+.entrada .ui-title{padding-top:.5rem;font-size:.85em}
+.eleccion{border-radius:1rem;background:var(--ui-surface)}
+.opcion{padding:.35rem .5rem;border-radius:.4rem;width:100%;flex-wrap:nowrap}
+.opcion:hover,.elegida{background:var(--ui-selection)}
+.barra{border-left:1px solid var(--ui-selection);padding:1rem;gap:.8rem;overflow:auto;width:21rem!important;height:100%}
+@media(max-width:60rem){.barra{display:none}}
+@media(max-width:40rem){.principal{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}
+`;

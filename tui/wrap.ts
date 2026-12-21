@@ -1,7 +1,7 @@
 // Ajuste de línea que conserva la indentación (wrapText de easy-tui junta los
 // espacios, y aquí se enseña código). También quita lo que descolocaría la
 // pantalla: secuencias ANSI y caracteres de control de ficheros y órdenes.
-import { visibleWidth, sliceVisible, stripAnsi } from "easy-tui/lib/ansi";
+import { visibleWidth, sliceVisible, stripAnsi } from "easy-ui/lib/ansi";
 
 export function clean(line: string): string {
   let text: string = stripAnsi(line).replaceAll("\t", "    ");
@@ -16,6 +16,9 @@ export function clean(line: string): string {
   }
   return out + text.substring(run);
 }
+
+/** Varias líneas sin lo que descolocaría la pantalla. Las ajusta quien las pinta. */
+export function plain(value: string): string { return value.split("\n").map(clean).join("\n"); }
 
 export function wrapLines(value: string, width: number): string[] {
   const out: string[] = [];

@@ -1,7 +1,7 @@
 // Lo que se ve (entradas) y lo que sabe el modelo (historial de registros).
 // Solo este módulo los modifica.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "estatic:fs";
-import { Signal, signal } from "easy-tui/tui";
+import { Signal, signal } from "easy-ui/ui";
 import { report } from "./progress";
 import { record, parseTranscript, cleanUtf8 } from "../common";
 

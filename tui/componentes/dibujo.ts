@@ -1,6 +1,7 @@
-// Las dos piezas que pintan a mano, porque dependen de cuántas líneas ocupan sus
+// Las piezas que pintan a mano, porque dependen de cuántas líneas ocupan sus
 // hijos, y eso solo se sabe al pintar. El resto se compone.
-import { View, host, painted, theme, visibleWidth } from "easy-tui/tui";
+import { View, host, painted, padded, theme, visibleWidth, Column, FILL } from "easy-ui/ui";
+import { clase, enWeb } from "../estilos";
 
 export interface MarcoProps { width: number; height: number; scroll: number; }
 
@@ -25,26 +26,40 @@ export function Marco(props: MarcoProps, arriba: View, abajo: View): View {
   });
 }
 
-export interface RecortadoProps { width: number; max: number; before: string; after: string; warn: boolean; }
+export interface RecortadoProps { max: number; before: string; after: string; warn: boolean; }
 
-// Las primeras `max` líneas del hijo y, si sobran, una que dice cuántas quedan.
+// Las primeras `max` líneas del hijo y, si sobran, una que dice cuántas quedan. En la web se ve
+// todo, con su propio desplazamiento.
 export function Recortado(props: RecortadoProps, child: View): View {
+  if (enWeb()) return Column({ width: FILL, style: clase("recortado") }, child);
   const p: RecortadoProps = props;
   const t = theme();
   const style: string = p.warn ? "" + t.warning : "\x1b[3m" + t.muted;
   return host([child], (me: View) => {
     let self: View = me;
     const inner = painted(self.children[0]);
-    self.width = p.width;
-    const pad = (line: string, used: number): string => line + " ".repeat(Math.max(0, p.width - used));
     const extra: number = inner.lines.length - p.max;
-    const shown: string[] = extra > 0 ? inner.lines.slice(0, p.max) : inner.lines;
-    let out: string[] = shown.map((line: string): string => pad(line, inner.width));
-    if (extra > 0) {
-      const after: string = extra == 1 ? p.after.replace("líneas", "línea") : p.after;
-      const note: string = `${p.before}${extra} ${after}`;
-      out.push(pad(`${style}${note}\x1b[0m`, visibleWidth(note)));
-    }
-    self.lines = out;
+    if (extra <= 0) { self.lines = inner.lines; self.width = inner.width; return; }
+    const after: string = extra == 1 ? p.after.replace("líneas", "línea") : p.after;
+    const note: string = `${p.before}${extra} ${after}`;
+    const width: number = Math.max(inner.width, visibleWidth(note));
+    const pad = (line: string, used: number): string => line + " ".repeat(Math.max(0, width - used));
+    self.width = width;
+    self.lines = [...inner.lines.slice(0, p.max).map((line: string): string => pad(line, inner.width)), pad(`${style}${note}\x1b[0m`, visibleWidth(note))];
   });
+}
+
+// El hijo con `bar` delante de cada línea: lo que responde una herramienta, una cita.
+export function Margen(bar: string, child: View): View {
+  if (enWeb()) return Column({ width: FILL, style: clase("margen") }, child);
+  const size: number = visibleWidth(bar);
+  const before: string = "" + theme().muted + bar + "\x1b[0m";
+  const made = host([child], (me: View) => {
+    let self: View = me;
+    const inner = painted(self.children[0]);
+    self.width = inner.width + size;
+    self.lines = inner.lines.map((line: string): string => before + line);
+  });
+  padded(made, size);
+  return made;
 }

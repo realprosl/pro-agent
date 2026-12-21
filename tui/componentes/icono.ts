@@ -1,6 +1,6 @@
 // Componente Icono: un símbolo según lo que se está haciendo. Son caracteres de
 // una columna (no emojis), para que no descuadren el recuadro.
-import { View, component, theme, Row, Text } from "easy-tui/tui";
+import { View, component, theme, Row, Text } from "easy-ui/ui";
 import { phase, pendingCall } from "../agent";
 import { draft, activity } from "../ui";
 

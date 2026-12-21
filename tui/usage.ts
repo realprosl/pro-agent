@@ -1,5 +1,5 @@
 // Los tokens gastados en la sesión y cómo va la suscripción, si el proveedor lo dice.
-import { signal } from "easy-tui/tui";
+import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { saveNote } from "./state";
 

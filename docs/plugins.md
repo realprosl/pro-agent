@@ -53,7 +53,7 @@ Los registros se hacen con `record(tipo, texto)` y se concatenan:
   (`process.env["HOME"] ?? ""`), `estatic:json`, `estatic:path`, `estatic:number`.
 - De pro-agent: `pro-agent/common` (`record`, `parseTranscript`, `option`, `shellQuote`), `pro-agent/views` (`line`, `field`) y
   `pro-agent/panel` (`paintPanel`, `panelWidth`, `panelHeight`).
-- De `easy-tui/tui`: `View`, `signal`, `theme`, `Column`, `Row`, `Text`, `Empty`, `Box`, `Meter`, `ProgressBar`, `List`, `Table`,
+- De `easy-tui/tui` (o `easy-ui/tui`, es lo mismo): `View`, `signal`, `theme`, `Column`, `Row`, `Text`, `Empty`, `Box`, `Meter`, `ProgressBar`, `List`, `Table`,
   `TextInput`, `Button`… Los colores salen de `theme()`: `accent`, `muted`, `success`, `warning`, `danger`, `primary`, `fg`.
 
 ## Ejemplo: una orden

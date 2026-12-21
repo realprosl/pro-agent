@@ -3,13 +3,13 @@
 Un agente al estilo [Pi](https://pi.dev) donde el modelo y las herramientas son **plugins**: librerías
 dinámicas escritas solo en Estatic (`etsc build --shared`, funciones marcadas con `@dlexport`) que se
 cargan con la biblioteca estándar `estatic:dynlib`. La interfaz usa
-[easy-tui](https://github.com/realprosl/easy-tui). El núcleo (`tui/`, `host.ts`) carga los plugins,
+[easy-ui](https://github.com/realprosl/easy-ui), y se ve en el terminal o en el navegador. El núcleo (`tui/`, `host.ts`) carga los plugins,
 lleva el bucle *modelo → herramienta → modelo*, las sesiones y los procesos (`curl` y `bash`).
 
 ## Uso
 
 ```bash
-etsc install                      # descarga easy-tui
+etsc install                      # descarga easy-ui
 ./build.sh                        # plugins
 etsc build --release              # build/pro-agent
 export DEEPSEEK_API_KEY=...
@@ -31,7 +31,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
 
-Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/models`, `/tools`, `/plugin`, `/clear`, `/quit`, y las que
+Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/models`, `/tools`, `/plugin`, `/web`, `/clear`, `/quit`, y las que
 añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
@@ -56,11 +56,30 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
-## Paneles
+## En el navegador
+
+```bash
+pro-agent --web                  # en vez del terminal; --port 5000 para elegir el puerto
+```
+
+Desde el terminal, `/web` abre la misma sesión en el navegador y el terminal sigue
+funcionando: lo que pasa en uno se ve en el otro. Los componentes son los mismos (`tui/componentes/`);
+la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
+
+- Los permisos se contestan con botones o con las mismas teclas. Cada respuesta va con su
+  pregunta: un clic tardío no puede aprobar la siguiente.
+- Escucha solo en este equipo (puerto 4747 o el siguiente libre) y la dirección lleva una clave.
+  **Quien la tenga puede ejecutar órdenes en este equipo**: no la compartas. Para usarlo desde
+  otro equipo, `ssh -L 4747:127.0.0.1:4747 equipo`.
+- Una imagen se adjunta pegándola, soltándola sobre la página o con 📎 (en el móvil, desde la
+  galería o la cámara). Sube a este equipo y la trata el plugin `attach`, como en el terminal:
+  otro tipo de archivo pasa a `@ruta`. Hasta 25 MB cada uno.
+- Los paneles de los plugins se ven, con el tamaño del terminal si está abierto.
+
 
 Un plugin puede tener un panel, que aparece al cargarlo y desaparece al quitarlo. El plugin `git` trae uno: la rama, lo que
 va por delante (↑) y por detrás (↓), y los ficheros cambiados (mira cada 3 segundos; `option git_every`).
