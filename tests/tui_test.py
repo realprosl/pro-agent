@@ -63,13 +63,13 @@ def wait(fd, screen, needle, seconds=10):
         if r:
             try: screen.feed(os.read(fd, 65536))
             except OSError: break
-        if needle in screen.text():
+        if needle(screen.text()) if callable(needle) else needle in screen.text():
             # El repintado puede llegar en varios trozos: se lee hasta que pare.
             while time.time() < end and select.select([fd], [], [], 0.03)[0]:
                 try: screen.feed(os.read(fd, 65536))
                 except OSError: break
             return True
-    return needle in screen.text()
+    return needle(screen.text()) if callable(needle) else needle in screen.text()
 
 def send(fd, s): os.write(fd, s.encode()); time.sleep(0.15)
 
@@ -601,7 +601,8 @@ check("lo dictado con el botón se envía", wait(fd, s, "eco: Arregla la funció
 mode("sigue"); press(200); wait(fd, s, "escuchando"); time.sleep(1.5); press(201)
 check("y el botón también termina", settle(gone, 6) and wait(fd, s, "eco: Arregla"), s); idle()
 press(200); wait(fd, s, "escuchando"); send(fd, "/plugin unload voice\r")
-check("al quitar el plugin, deja de grabar", settle(gone), s)
+# Sin dejar de leer la pantalla: si nadie lee, el agente se para al dibujar.
+check("al quitar el plugin, deja de grabar", wait(fd, s, lambda t: gone()), s)
 send(fd, "/plugin load " + here + "/build/libvoice.so\r"); wait(fd, s, "voice: cargado")
 os.close(button); time.sleep(0.5); button = plug()
 press(200); check("y al ponerlo en marcha vuelve el botón", wait(fd, s, "♪ escuchando"), s)
@@ -750,6 +751,22 @@ run("--allow", "bash", "-p", see, env=other); check("bash no ve las claves de lo
 pid, fd, s = start(); check("si al de por defecto le falta la clave, avisa y sigue con el de la configuración", wait(fd, s, "falta la variable de entorno OTRA_CLAVE") and "─ fake ─" in s.text(), s)
 send(fd, "/models remove otro\r"); check("se quita", wait(fd, s, "Quitado otro") and "otro" not in open(home + "/.pro-agent/models").read(), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models")
+
+# --- La lista de órdenes ---
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+send(fd, "/"); check("al poner / salen las órdenes, con lo que hacen", wait(fd, s, "tab completa") and "› /help" in s.text() and "empieza otra conversación" in s.text(), s)
+send(fd, "mod"); check("se queda con las que encajan", wait(fd, s, "› /model ") and "/models" in s.text() and "modelos guardados" in s.text() and "empieza otra" not in s.text(), s)
+send(fd, "\x1b[B"); check("las flechas mueven la marca", wait(fd, s, "› /models"), s)
+send(fd, "\t"); check("tab la completa y cierra la lista", wait(fd, s, lambda t: "tab completa" not in t and "/models" in t), s)
+send(fd, "x"); check("y se sigue escribiendo detrás", wait(fd, s, "/models x"), s)
+send(fd, "\x7f" * 9); wait(fd, s, "escribe una petición"); send(fd, "/too\r"); check("enter ejecuta la marcada", wait(fd, s, "herramientas: read") and "orden desconocida" not in s.text(), s)
+send(fd, "/"); wait(fd, s, "tab completa"); send(fd, "\x1b"); check("esc la cierra sin borrar lo escrito", wait(fd, s, lambda t: "tab completa" not in t and "/ " in t.split("╭")[-1] and "escribe" not in t.split("╭")[-1]), s)
+send(fd, "n"); check("y al seguir vuelve", wait(fd, s, "› /new"), s)
+send(fd, "\x7f\x7f"); wait(fd, s, "escribe una petición"); send(fd, "hola\r"); wait(fd, s, "eco: hola"); time.sleep(1.0); send(fd, "/tools\r"); time.sleep(0.3)
+send(fd, "\x1b[A"); send(fd, "\x1b[A"); check("en el historial las flechas siguen siendo del historial", wait(fd, s, lambda t: "tab completa" not in t and "hola" in t.split("╭")[-1]), s)
+send(fd, "\x7f" * 4 + "/nada"); time.sleep(0.3); check("sin ninguna que encaje no hay lista", "tab completa" not in s.text(), s)
+send(fd, "\r"); check("y se dice", wait(fd, s, "orden desconocida: /nada"), s)
+close(pid, fd)
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

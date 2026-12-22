@@ -33,6 +33,7 @@ body{padding:0}
 .eleccion{border-radius:1rem;background:var(--ui-surface)}
 .opcion{padding:.35rem .5rem;border-radius:.4rem;width:100%;flex-wrap:nowrap}
 .opcion:hover,.elegida{background:var(--ui-selection)}
+.sugerencias{border-radius:1rem;background:var(--ui-surface);padding:.4rem;margin-bottom:.4rem;max-height:18rem;overflow:auto}
 .barra{border-left:1px solid var(--ui-selection);padding:1rem;gap:.8rem;overflow:auto;width:21rem!important;height:100%}
 @media(max-width:60rem){.barra{display:none}}
 @media(max-width:40rem){.principal{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}

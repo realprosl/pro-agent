@@ -13,6 +13,7 @@ import { runCommand } from "./commands";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
+import { closeSuggestions } from "./completion";
 import { options, choosing, cancelChoice } from "./choice";
 import { pluginKeys } from "./registry";
 import { scroll, expanded } from "./ui";
@@ -25,6 +26,7 @@ export function useAtajos(): void {
   // Primero, lo que tenga entre manos un plugin.
   useKey("escape", () => {
     if (choosing()) { const order: string = cancelChoice(); if (order.length > 0) runCommand(order); }
+    else if (phase.peek() != "confirm" && closeSuggestions()) return;
     else if (ask("key:escape", "") == false) abort();
   });
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });

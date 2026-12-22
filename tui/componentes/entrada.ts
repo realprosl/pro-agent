@@ -1,6 +1,6 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
-// líneas ya escritas de un mensaje de varias. Guarda el historial.
-import { View, PastedFile, theme, useSignal, useKey, usePaste, useFiles, FilePicker, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
+// líneas ya escritas de un mensaje de varias y las órdenes que encajan. Guarda el historial.
+import { View, component, PastedFile, theme, useSignal, useKey, usePaste, useFiles, FilePicker, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
 import { useMainWidth } from "../subagents";
 import { clase, enWeb } from "../estilos";
 import { sliceVisible } from "easy-ui/lib/ansi";
@@ -10,6 +10,8 @@ import { submit } from "../agent";
 import { Attachment, attached, askInput, dropLastAttachment, takeAttachments } from "../attachments";
 import { above, draft, scroll, insertText, projectPath } from "../ui";
 import { modelName } from "../registry";
+import { hideFor, moveSuggestion, suggested } from "../completion";
+import { Sugerencias, Tabulador } from "./sugerencias";
 
 const noLines: string[] = [];
 
@@ -38,16 +40,24 @@ export function Entrada(): View {
     if (all.startsWith("/")) runCommand(all.trim());
     else submit(all.trim().length == 0 ? "Mira lo adjunto." : all, takeAttachments(all));
   };
+  // Con la lista de órdenes abierta, enter es para la marcada.
+  const enter = (typed: string) => {
+    const order: string = suggested(typed);
+    send(order.length > 0 ? order : typed);
+  };
   const recall = (delta: number) => {
     const past: string[] = history.peek();
     const next: number = position.peek() + delta;
     if (next < 0 || next > past.length) return;
     position.set(next);
-    draft.set(next == past.length ? "" : past[next]);
+    const text: string = next == past.length ? "" : past[next];
+    // Recorriendo el historial, las flechas siguen siendo suyas.
+    hideFor(text);
+    draft.set(text);
   };
 
-  useKey("up", () => { recall(-1); });
-  useKey("down", () => { recall(1); });
+  useKey("up", () => { if (moveSuggestion(-1) == false) recall(-1); });
+  useKey("down", () => { if (moveSuggestion(1) == false) recall(1); });
   // alt+enter llega como alt más el carácter de retorno.
   useKey("alt+\r", () => { newLine(draft.peek()); });
   useKey("alt+\n", () => { newLine(draft.peek()); });
@@ -69,12 +79,14 @@ export function Entrada(): View {
   const model: string = modelName.get();
   return Column({ width: FILL },
     Adjuntos(attached.get()),
+    component("sugerencias", () => Sugerencias(send)),
     ...above.get().map((line: string): View => Text(`    ${line}`, { color: theme().muted })),
     Box({ width: FILL, focused: true, title: enWeb() ? model : cabecera(model, projectPath(), width - 6), footer: enWeb() ? projectPath() : "", style: clase("entrada") },
       Row({ gap: 0 },
         IconoEstado(),
-        TextInput({ bind: draft, onSubmit: send, placeholder: "escribe una petición o /help" }),
-        FilePicker({}, Text("📎", { style: clase("clip") })))));
+        TextInput({ bind: draft, onSubmit: enter, placeholder: "escribe una petición o /help" }),
+        FilePicker({}, Text("📎", { style: clase("clip") })))),
+    component("tabulador", Tabulador));
 }
 
 // Lo que va en el borde de arriba: el modelo a la izquierda y la carpeta a la

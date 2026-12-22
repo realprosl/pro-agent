@@ -17,7 +17,7 @@ export function runCommand(line: string): void {
   const argument: string = space < 0 ? "" : line.substring(space + 1).trim();
   if (name == "/quit" || name == "/exit") { exit(); return; }
   if (name == "/help") {
-    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /web  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
+    addEntry("info", "/new  /compact [qué conservar]  /model [nombre]  /tools  /plugin  /web  /clear  /quit" + commandNames().map((c: string): string => "  /" + c).join("") + "\nenter envía · alt+enter o \\ al final: otra línea · esc cancela\n/ enseña las órdenes, y tab completa la marcada\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta");
     return;
   }
   if (name == "/web") {
