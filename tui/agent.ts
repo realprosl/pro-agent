@@ -5,7 +5,8 @@ import { parseInt } from "estatic:number";
 import { parseTranscript, record, cleanUtf8 } from "../common";
 import { addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
 import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, hasService, contextLimit, compactAt } from "./registry";
-import { runProcess, cancelProcess } from "./proc";
+import { runProcess, cancelProcess, watchErrors } from "./proc";
+import { beginTask, endTask, readStep } from "./task";
 import { draft } from "./ui";
 import { Verdict, checkTool, filterResult, checkCompact } from "./hooks";
 import { report } from "./progress";
@@ -422,10 +423,10 @@ function onAgentDone(code: number, errors: string, timedOut: boolean): void {
   nextCall();
 }
 
-function runShell(command: string, seconds: number, onDone: (code: number, errors: string, timedOut: boolean) => void): void {
+function runShell(outputs: string, command: string, seconds: number, onDone: (code: number, errors: string, timedOut: boolean) => void): void {
   const argv: string[] = [];
   for (const name of hiddenVariables()) { argv.push("-u"); argv.push(name); }
-  for (const part of ["/bin/sh", "-c", "exec 2>&1\n" + command]) argv.push(part);
+  for (const part of ["/bin/sh", "-c", outputs + "\n" + command]) argv.push(part);
   runProcess("env", argv, "", seconds, onToolOutput, onDone);
 }
 
@@ -447,7 +448,7 @@ export function finishTool(result: string): void {
 // Una orden de shell como parte de la llamada en curso.
 export function runToolShell(command: string, seconds: number, onDone: (code: number, output: string) => void): void {
   beginOutput();
-  runShell(command, seconds, (code: number, errors: string, timedOut: boolean): void => {
+  runShell("exec 2>&1", command, seconds, (code: number, errors: string, timedOut: boolean): void => {
     onDone(timedOut && code == 0 ? 124 : code, endOutput() + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : ""));
   });
 }
@@ -464,7 +465,7 @@ function execute(): boolean {
     const eol: number = rest.indexOf("\n");
     beginOutput();
     phase.set("tool");
-    runShell(rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
+    runShell("exec 2>&1", rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
     return false;
   }
   if (reply.startsWith("agent\n")) {
@@ -538,15 +539,19 @@ let taskDone: (code: number, output: string, cancelled: boolean) => void = (code
 export function runTask(label: string, command: string, seconds: number, onDone: (code: number, output: string, cancelled: boolean) => void): void {
   taskDone = onDone;
   beginOutput();
+  beginTask();
   pendingCall.set({ tool: label, args: "" });
   phase.set("command");
-  runShell(command, seconds, (code: number, errors: string, timedOut: boolean): void => {
+  // Por el descriptor 3 dice cómo va (ver task.ts).
+  runShell("exec 3>&2 2>&1", command, seconds, (code: number, errors: string, timedOut: boolean): void => {
     const output: string = endOutput() + errors + (timedOut ? "\n[cortado: superó el tiempo máximo]" : "");
+    endTask();
     setIdle();
     const done = taskDone;
     done(timedOut && code == 0 ? 124 : code, cleanUtf8(output), false);
     if (phase.peek() == "idle") nextQueued();
   });
+  watchErrors(readStep);
 }
 
 export function submit(text: string, files: Attachment[]): void {
@@ -582,7 +587,7 @@ export function abort(): void {
   proposal = "";
   cancelProcess();
   closeSubagent("cancelled");
-  if (phase.peek() == "command") { const done = taskDone; done(-1, "", true); }
+  if (phase.peek() == "command") { endTask(); const done = taskDone; done(-1, "", true); }
   else if (phase.peek() == "model" || phase.peek() == "wait") {
     if (answer.length > 0 && compacting == false) keepAnswer();
   } else {

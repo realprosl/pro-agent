@@ -66,20 +66,35 @@ const commit: string = "96ec4d9823e9d0211944172da35f9f29134af990";
 // De https://huggingface.co/ggerganov/whisper.cpp
 const models: string[] = ["large-v3-turbo-q5_0", "small-q5_1"];
 const hashes: string[] = ["e050f7970618a659205450ad97eb95a18d69c9ee", "6fe57ddcfdd1c6b07cdcc73aaf620810ce5fc771"];
+const sizes: number[] = [547, 181];   // en MB
 
 export function knownModel(name: string): boolean { return models.includes(name); }
 
-// Compila whisper.cpp si no está y descarga el modelo, comprobando los dos.
+// Compila whisper.cpp si no está y descarga el modelo, comprobando los dos. Va diciendo
+// cómo va por el descriptor 3 (ver tui/task.ts).
 export function installScript(s: Settings, model: string): string {
   const folder: string = shellQuote(voiceFolder());
   const file: string = "ggml-" + model + ".bin";
+  const total: string = numberToString(sizes[models.indexOf(model)]);
   const build: string = whisperPath(s).length > 0 ? "" : "for p in git cmake c++; do command -v $p >/dev/null || { echo \"falta $p\"; exit 1; }; done\n"
+    + "echo '- descargando Whisper' >&3\n"
     + "rm -rf whisper.cpp\ngit -c advice.detachedHead=false clone -q --depth 1 -b " + version + " https://github.com/ggml-org/whisper.cpp whisper.cpp\n"
     + "[ \"$(git -C whisper.cpp rev-parse HEAD)\" = " + commit + " ] || { echo 'whisper.cpp no es la versión esperada'; exit 1; }\n"
-    + "cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF >compilar.log 2>&1 && cmake --build whisper.cpp/build --target whisper-cli -j >>compilar.log 2>&1 || { tail -5 compilar.log; exit 1; }\n";
-  return "set -e\nmkdir -p " + folder + "\ncd " + folder + "\n" + build
+    + ": >compilar.log\n"
+    // cmake escribe "[ 45%] Building…"
+    + "compilando() { p=$(sed -n 's/^\\[ *\\([0-9]*\\)%\\].*/\\1/p' compilar.log | tail -n 1); echo \"${p:--} compilando Whisper\"; }\n"
+    + "{ cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF && cmake --build whisper.cpp/build --target whisper-cli -j; } >>compilar.log 2>&1 &\n"
+    + "seguir $! compilando || { tail -n 5 compilar.log; exit 1; }\n";
+  return "set -e\nmkdir -p " + folder + "\ncd " + folder + "\n"
+    // seguir <pid> <función>: espera al proceso y, mientras, enseña lo que diga la función.
+    + "seguir() { while kill -0 \"$1\" 2>/dev/null; do \"$2\" >&3; sleep 1; done; wait \"$1\"; }\n"
+    + build
     + "[ -f " + file + " ] && exit 0\n"
-    + "curl -fsSL --retry 3 -o " + file + ".parte https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + file + "\n"
+    + ": >" + file + ".parte\n"
+    + "bajando() { n=$(($(wc -c <" + file + ".parte) / 1048576)); echo \"$((n * 100 / " + total + ")) descargando el modelo ($n de " + total + " MB)\"; }\n"
+    + "curl -fsSL --retry 3 -o " + file + ".parte https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + file + " &\n"
+    + "seguir $! bajando || { rm -f " + file + ".parte; echo 'no se ha podido descargar el modelo'; exit 1; }\n"
+    + "echo '- comprobando el modelo' >&3\n"
     + "echo '" + hashes[models.indexOf(model)] + "  " + file + ".parte' | sha1sum -c --quiet || { rm -f " + file + ".parte; echo 'el modelo no se descargó bien'; exit 1; }\n"
     + "mv " + file + ".parte " + file + "\n";
 }

@@ -90,7 +90,7 @@ export function installPlugin(text: string): void {
   const inside: string = request.local ? "" : request.path;
   const called: string = basename(request.local ? origin : inside.length > 0 ? inside : request.url, ".git");
   const wanted: string = request.wanted;
-  runTask("/plugin install", order, 300, (code: number, output: string, cancelled: boolean): void => {
+  runTask("/plugin install", "echo '- descargando' >&3\n" + order, 300, (code: number, output: string, cancelled: boolean): void => {
     if (cancelled) { forget(); return; }
     if (code != 0) { stop("no se ha podido descargar " + origin + "\n" + output.trim()); return; }
     review(origin, inside, called, wanted);
@@ -140,7 +140,7 @@ export function discardInstall(): void {
 export function confirmInstall(): void {
   if (pending.name.length == 0) { addEntry("error", "no hay ninguna instalación pendiente"); return; }
   const order: string = buildOrder(pending.folder, pending.file);
-  runTask("/plugin install", order, 900, (code: number, output: string, cancelled: boolean): void => {
+  runTask("/plugin install", "echo '- compilando " + pending.name + "' >&3\n" + order, 900, (code: number, output: string, cancelled: boolean): void => {
     if (cancelled) { forget(); return; }
     if (code != 0 || existsSync(draft() + "/plugin.so") == false) { stop("no compila:\n" + output.trim()); return; }
     const added = settle(pending.name, pending.origin);
