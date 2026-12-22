@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "models", "permissions", "skills", "attach", "voice"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -534,7 +534,7 @@ def mode(how, said="\n Arregla la\n función ñ.\n"):
     with open(home + "/dicho", "w") as f: f.write(said)
 button_path = home + "/boton"; os.mkfifo(button_path)
 voice_conf = home + "/voz.conf"; shutil.copy(conf, voice_conf)
-with open(voice_conf, "a") as f: f.write("option voice_button %s\n" % button_path)
+with open(voice_conf, "a") as f: f.write("option voice_button %s\noption voice_deep_url http://127.0.0.1:%s/v1/tools/asr\n" % (button_path, open(server_port).read()))
 venv = {"PATH": bin_ + ":" + os.environ["PATH"]}
 gone = lambda: not subprocess.run(["pgrep", "-f", bin_ + "/parecord"], capture_output=True, text=True).stdout
 def settle(test, seconds=5):
@@ -611,6 +611,25 @@ check("si matan al agente, nadie sigue grabando ni con el botón", settle(lambda
 os.close(button)
 program("evtest", '#!/bin/sh\n[ "$1" = --grab ] || exit 1\necho "  Event type 1 (EV_KEY)"; echo "Event: time 1.5, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 1"; echo "Event: time 1.6, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 0"; exec sleep 60\n')
 pid, fd, s = start(env=venv); check("con evtest, el botón es solo suyo", wait(fd, s, "♪ escuchando"), s); close(pid, fd); settle(gone)
+
+# /voice-deep: el mismo dictado, transcrito por la API de DeepSeek y sin Whisper instalado.
+os.remove(bin_ + "/evtest"); os.remove(voice + "/ggml-large-v3-turbo-q5_0.bin"); os.remove(home + "/whisper.args"); mode("habla")
+kept = lambda: [f for f in os.listdir(voice) if f.startswith("grabando") and time.time() - os.path.getmtime(voice + "/" + f) < 5]
+pid, fd, s = start(env=venv); wait(fd, s, "voz: sin instalar"); button = plug()
+send(fd, "/voice-deep\r"); check("/voice-deep cambia a DeepSeek", wait(fd, s, "ahora transcribe DeepSeek"), s)
+send(fd, "/voice\r"); check("y /voice lo dice", wait(fd, s, "✓ transcribe DeepSeek") and "✗ modelo" not in s.text(), s)
+send(fd, "\x12"); check("DeepSeek transcribe lo dictado, sin Whisper", wait(fd, s, "› Desde la «nube».") and not os.path.exists(home + "/whisper.args") and "♪" not in s.text(), s)
+kind, sent = open(log + ".voz", "rb").read().split(b"\n", 1); at = sent.index(b"RIFF"); size = struct.unpack("<I", sent[at + 4:at + 8])[0] + 8
+check("recibe el WAV entero en el campo file", kind.startswith(b"multipart/form-data") and b'name="file"; filename="dictado.wav"' in sent[:at] and size > 32000 and sent[at + size:].startswith(b"\r\n--"))
+check("y el audio se borra", settle(lambda: not kept()))
+send(fd, "\x15"); press(200); check("con el botón también se envía", wait(fd, s, "eco: Desde la «nube»."), s); idle()
+open(log + ".saturado", "w").close(); send(fd, "\x12"); check("si falla, lo dice", wait(fd, s, "DeepSeek: está saturado"), s); os.remove(log + ".saturado")
+send(fd, "/plugin unload voice-deep\r"); wait(fd, s, "voice-deep:"); send(fd, "\x12"); check("sin el plugin, lo explica", wait(fd, s, "falta el plugin voice-deep"), s)
+close(pid, fd); settle(gone); os.close(button)
+pid, fd, s = start(key="mala", env=venv); check("se recuerda al volver a abrir", wait(fd, s, "voz: ctrl+r"), s)
+send(fd, "\x12"); check("explica que la clave no vale", wait(fd, s, "DeepSeek: la clave no vale"), s)
+send(fd, "/voice-deep off\r"); check("/voice-deep off vuelve a Whisper", wait(fd, s, "vuelve a transcribir Whisper"), s)
+send(fd, "\x12"); check("que hay que instalar", wait(fd, s, "para dictar falta algo"), s); close(pid, fd)
 conf = plain_conf
 
 # Modo -p.

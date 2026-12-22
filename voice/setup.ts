@@ -1,7 +1,7 @@
 // Lo que hace falta para transcribir: grabadora, whisper.cpp, un modelo y, para el botón
 // de los cascos, permiso para leerlo.
 import process from "estatic:process";
-import { existsSync, readFileSync } from "estatic:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "estatic:fs";
 import { spawnSync } from "estatic:child_process";
 import { option, shellQuote } from "../common";
 
@@ -26,6 +26,16 @@ export function readSettings(options: string): Settings {
 }
 
 export function voiceFolder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/voice"; }
+
+// Quién transcribe: con /voice-deep encendido, ese plugin; si no, Whisper aquí mismo.
+function choiceFile(): string { return voiceFolder() + "/voice-deep"; }
+export function deepChosen(): boolean { return existsSync(choiceFile()); }
+export function chooseDeep(on: boolean): boolean {
+  mkdirSync(voiceFolder(), { recursive: true });
+  if (on) return writeFileSync(choiceFile(), "").isOk();
+  rmSync(choiceFile());
+  return deepChosen() == false;
+}
 
 export function hasProgram(name: string): boolean { return spawnSync("/bin/sh", ["-c", "command -v \"$1\" >/dev/null 2>&1", "sh", name]).status == 0; }
 
