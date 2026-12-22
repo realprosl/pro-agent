@@ -112,6 +112,32 @@ El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambia
 - Con un nombre que no está guardado, `/model` y `--model` cambian solo el modelo y siguen con el mismo proveedor.
 - Los agentes encargados usan el mismo modelo que tú. Todo está en `~/.pro-agent/models`, un modelo por línea.
 
+### Claude, con tu suscripción
+
+Un programa de terceros no puede iniciar sesión con tu cuenta de Claude, así que Claude no puede ser el modelo principal con la
+suscripción. Lo que sí puede pro-agent es encargarle tareas a [Claude Code](https://code.claude.com/docs/en/setup), que gasta de
+los límites de tu plan:
+
+1. Instala Claude Code, ejecuta `claude` una vez e inicia sesión.
+2. Abre pro-agent. `/claude` dice con qué cuenta va.
+3. Pídelo: «que Claude revise este módulo», «que Claude arregle las pruebas». El agente usa la herramienta `claude`.
+
+- Solo lee y busca. Para que cambie ficheros te pregunta antes, y entonces no pregunta por cada uno. Nunca ejecuta órdenes.
+- Contesta con un número de sesión, con el que el agente puede seguir la misma conversación.
+- Lo que lee se lo manda a Anthropic, y las reglas `deny read(…)` de pro-agent no le afectan: pon las tuyas en `~/.claude/settings.json`.
+  No carga los ajustes, los `CLAUDE.md` ni los servidores MCP del proyecto, porque así se ejecutarían sin preguntar.
+- Para que pregunte siempre: `option confirm write,edit,bash,claude`. El modelo: `option claude_model opus`.
+- No usa `ANTHROPIC_API_KEY`, que se cobra aparte; con `option claude_auth env`, sí.
+
+Con una clave de la API, Claude sí puede ser el modelo principal (los planes Max, Ultra y Team incluyen
+[créditos](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)):
+
+```
+/models add claude model=claude-sonnet-5-6 url=https://api.anthropic.com/v1 key=ANTHROPIC_API_KEY
+```
+
+Por esa vía no hay caché: cada paso paga la conversación entera.
+
 ## Permisos
 
 `read`, `grep`, `glob`, `skill` y `agent` solo leen y no preguntan. Antes de escribir o ejecutar se pregunta, y la

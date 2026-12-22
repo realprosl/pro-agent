@@ -397,7 +397,7 @@ def idle():
     end = time.time() + 10
     while time.time() < end:
         wait(fd, s, "\0", 0.15)
-        if "esc cancela" not in s.text().split("╭")[0][-200:]: return
+        if "esc cancela" not in s.text().rsplit("╭", 1)[0][-200:]: return
 def script(*steps): return "guion " + json.dumps(steps, ensure_ascii=False)
 def ask(text, seconds=10):
     """Envía un guion y espera a que acabe; devuelve los resultados de sus herramientas."""
@@ -781,7 +781,7 @@ check("y se repinta cuando avisa él", wait(fd, s, "avisado", 5), s)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, 84, 0, 0)); check("si cambia la terminal, cambia su tamaño", wait(fd, s, "mide 24x28"), s)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0)); wait(fd, s, "mide 26x28")
 send(fd, script(["agent", {"prompt": "busca algo"}]) + "\r"); check("los subagentes van debajo y el panel cede sitio", wait(fd, s, "✓ terminado") and wait(fd, s, "mide 26x13") and 0 == panel("caja mide") < panel("busca algo"), s)
-idle(); send(fd, "/plugin install %s\r" % (home + "/repos/malo")); yes()
+wait(fd, s, "guion acabado"); idle(); send(fd, "/plugin install %s\r" % (home + "/repos/malo")); yes()
 check("uno de abajo va encima de la entrada", wait(fd, s, "caja malo", 90) and any("caja malo" in row[:59] for row in s.text().split("\n")), s)
 rows = s.text().split("\n"); box = [row[:59] for row in rows if "fila" in row or "borra" in row]
 check("el core recorta lo que se sale y no deja mover el cursor", len(box) == 7 and "borramuevelargo" in box[0] and all(row.startswith("│") and row.endswith("│") for row in box) and "caja mide" in rows[0], s)
@@ -870,6 +870,36 @@ for n in range(40): put(work + "/muchos-%02d.txt" % n, "x")
 check("si no caben, dice cuántos faltan", wait(fd, s, " más") and panel("git") == 0, s)
 close(pid, fd); check("al salir no queda nadie mirando", settle(lambda: not subprocess.run(["pgrep", "-f", "GIT_OPTIONAL_LOCKS=0; las[t]"], capture_output=True).stdout))
 conf = first
+
+# Claude Code, con un programa de mentira que apunta cómo lo llaman.
+tools_dir = home + "/bin-claude"; calls = home + "/claude.log"
+put(tools_dir + "/claude", """#!/bin/sh
+[ "$1" = auth ] && { echo "Login method: Claude Max"; exit 0; }
+p=$(cat); printf '%%s\\n--\\n%%s\\n--\\n%%s\\n' "$*" "$p" "clave=$ANTHROPIC_API_KEY" >%s
+case $p in *limite*) echo "You've hit your session limit"; exit 1;; esac
+echo "Claude dice: $p"
+""" % calls); os.chmod(tools_dir + "/claude", 0o755)
+put(conf, open(first).read() + "plugin %s/build/libtool_claude.so\noption claude_model opus\n" % here)
+clean = ":".join(p for p in os.environ["PATH"].split(":") if not os.path.exists(p + "/claude"))
+pid, fd, s = start(env={"PATH": clean}); wait(fd, s, "herramientas:")
+send(fd, "/claude\r"); check("sin Claude Code, dice cómo instalarlo", wait(fd, s, "no está instalado"), s); send(fd, "/clear\r"); idle()
+send(fd, "hola\r"); wait(fd, s, "eco: hola"); check("y el modelo no ve la herramienta", "claude" not in tools()); close(pid, fd)
+pid, fd, s = start(env={"PATH": tools_dir + ":" + clean, "ANTHROPIC_API_KEY": "sk-no-usar"}); wait(fd, s, "herramientas:")
+send(fd, "/claude\r"); check("/claude dice con qué cuenta va", wait(fd, s, "Login method: Claude Max") and "no ANTHROPIC_API_KEY" in s.text(), s); send(fd, "/clear\r"); idle()
+r = ask(script(["claude", {"prompt": "revisa 'esto' $(id)\n/config x"}])); got = open(calls).read().split("\n--\n")
+session = re.search(r"\[sesión ([0-9a-f-]{36})\]", r[-1])
+check("para leer no pregunta, y le llega tal cual", got[1] == "revisa 'esto' $(id)\n/config x" and "Claude dice: revisa" in r[-1] and session, s)
+check("con solo lo necesario", "--tools Read,Glob,Grep --model opus" in got[0] and "--permission-mode dontAsk" in got[0] and "--setting-sources user --strict-mcp-config --disable-slash-commands" in got[0] and "--session-id " + session.group(1) in got[0])
+check("y sin la clave de la API, para gastar la suscripción", got[2].strip() == "clave=")
+r = ask(script(["claude", {"prompt": "sigue", "session": session.group(1)}])); check("sigue la misma sesión", "--resume " + session.group(1) in open(calls).read() and session.group(1) in r[-1], s)
+r = ask(script(["claude", {"prompt": "x", "session": "$(id)"}])); check("una sesión inventada no pasa", "sesión no válida" in r[-1], s)
+r = ask(script(["claude", {"prompt": "limite"}])); check("si falla, el modelo ve por qué", "session limit" in r[-1] and "[sesión" not in r[-1], s)
+os.remove(calls); p = script(["claude", {"prompt": "arregla", "edit": True}])
+send(fd, p + "\r"); check("para cambiar ficheros pregunta", wait(fd, s, "sin volver a preguntar") and "puede cambiar ficheros" in s.text(), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); check("y sin permiso no se lanza", not os.path.exists(calls)); send(fd, "/clear\r"); idle()
+send(fd, p + "\r"); wait(fd, s, "sin volver a preguntar"); send(fd, "y"); wait(fd, s, "guion acabado"); idle()
+check("con permiso puede editar, no ejecutar", "--permission-mode acceptEdits --tools Read,Glob,Grep,Edit,Write --model" in open(calls).read(), s)
+close(pid, fd); conf = first
 
 # WhatsApp, con un puente de mentira: el de verdad está en whatsapp.test.mjs.
 wa = home + "/.pro-agent/whatsapp"; bridge = home + "/puente.sh"; told = home + "/puente.txt"
