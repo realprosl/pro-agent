@@ -397,7 +397,8 @@ def idle():
     end = time.time() + 10
     while time.time() < end:
         wait(fd, s, "\0", 0.15)
-        if "esc cancela" not in s.text().split("╭")[0][-200:]: return
+        # La línea de estado, no la del inicio. Con la barra abierta puede haber cajas en cualquier línea.
+        if not re.search("(?<!envía )· esc cancela", s.text()): return
 def script(*steps): return "guion " + json.dumps(steps, ensure_ascii=False)
 def ask(text, seconds=10):
     """Envía un guion y espera a que acabe; devuelve los resultados de sus herramientas."""
@@ -778,7 +779,7 @@ send(fd, "rap\r"); check("y enter lo elige", wait(fd, s, "modelo: rapido"), s)
 send(fd, "/models remove ra"); wait(fd, s, "› rapido"); send(fd, "\x1b[B\r"); check("/models remove ofrece los guardados", wait(fd, s, "Quitado raro"), s)
 send(fd, "/skill rep"); check("/skill ofrece las skills", wait(fd, s, "› repasar") and "Repasa los cambios" in s.text(), s)
 send(fd, "\t"); check("tab la deja lista para la petición", wait(fd, s, lambda t: "/skill repasar" in last(t) and "enter elige" not in t), s); send(fd, "\x7f" * 20)
-send(fd, "mira @do"); check("@ ofrece los ficheros", wait(fd, s, "› docs/") and "carpeta" in s.text(), s)
+send(fd, "mira @doc"); check("@ ofrece los ficheros", wait(fd, s, "› docs/") and "carpeta" in s.text(), s)
 send(fd, "\t"); check("tab entra en la carpeta y la lista sigue", wait(fd, s, lambda t: "mira @docs/" in last(t) and "guia.md" in t.split("╭")[-2]), s)
 send(fd, "\x1b[B\t"); check("otra vez tab, con comillas si hay espacios", wait(fd, s, lambda t: 'mira @"docs/un sitio/' in last(t) and "nota.txt" in t), s)
 send(fd, "\r"); check("enter escribe el fichero sin enviar", wait(fd, s, lambda t: 'mira @"docs/un sitio/nota.txt"' in last(t) and "eco:" not in t), s)
@@ -789,8 +790,15 @@ if os.environ.get("HOLA"):
     send(fd, "/plugin load %s/completa.so\r" % os.environ["HOLA"]); check("otro plugin puede ocupar su sitio", wait(fd, s, "otra-lista: cargado"), s)
     send(fd, "/"); check("y manda el suyo", wait(fd, s, "› la mía") and "empieza otra" not in s.text(), s); send(fd, "\x7f")
     send(fd, "/plugin unload otra-lista\r"); wait(fd, s, "otra-lista: descargado"); send(fd, "/"); check("al quitarlo vuelve el de antes", wait(fd, s, "empieza otra conversación"), s); send(fd, "\x7f")
-send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "enter elige" not in t), s)
+if os.environ.get("HOLA"):
+    send(fd, "/plugin load %s/vista.so\r" % os.environ["HOLA"]); wait(fd, s, "otra-vista: cargado"); send(fd, "/mod")
+    check("la vista se cambia aparte", wait(fd, s, "=> /model") and "-- /models" in s.text() and "fin de la lista" in s.text() and "tab completa" not in s.text(), s)
+    send(fd, "\x1b[B"); check("y las teclas siguen", wait(fd, s, "=> /models"), s); send(fd, "\x7f" * 4)
+    send(fd, "@doc"); check("también para lo de los demás plugins", wait(fd, s, "=> docs/"), s); send(fd, "\x7f" * 4)
+    send(fd, "/plugin unload otra-vista\r"); wait(fd, s, "otra-vista: descargado"); send(fd, "/mod"); check("al quitarla vuelve la de antes", wait(fd, s, "› /model ") and "tab completa" in s.text(), s); send(fd, "\x7f" * 4)
+send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "/tools" not in t.split("╭")[-2]), s)
 send(fd, "ls\r"); check("y las órdenes siguen", wait(fd, s, "herramientas: read"), s)
+send(fd, "@doc"); check("sin vista, los demás siguen con una sencilla", wait(fd, s, "› docs/") and "enter elige" not in s.text(), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models"); shutil.rmtree(home + "/.pro-agent/skills"); shutil.rmtree(work + "/docs"); os.remove(work + "/.oculto")
 
 # --- Varios plugins de modelo a la vez ---

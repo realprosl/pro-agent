@@ -9,6 +9,8 @@
 // y responden con lo que se puede poner, "etiqueta\n<la línea entera>\n<detalle>":
 //
 //   option     enter la escribe      run   enter la ejecuta
+//
+// Cómo se ve también es de un plugin: la vista de "complete:list" (componentes/sugerencias.ts).
 import { signal } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
 import { above, draft } from "./ui";
@@ -33,19 +35,21 @@ const nothing: Suggestion[] = [];
 // Lo escrito cuando se cerró la lista (esc, o algo sacado del historial): no se vuelve a abrir
 // hasta que cambie.
 const hidden = signal<string>("");
-// La marcada, y para qué texto: al seguir escribiendo se vuelve a la primera.
+// La marcada, y en qué pregunta: al seguir escribiendo se vuelve a la primera.
 const marked = signal<number>(0);
-const markedFor = signal<string>("");
+const markedIn = signal<number>(0);
 
 // Se pregunta una vez por texto: la pantalla lo pide varias veces cada vez que se pinta.
 let askedText: string = "";
 let askedVersion: number = -1;
+let question: number = 0;
 let answer: Suggestion[] = [];
 
 function ask(typed: string): Suggestion[] {
   if (typed == askedText && askedVersion == pluginsVersion()) return answer;
   askedText = typed;
   askedVersion = pluginsVersion();
+  question = question + 1;
   let payload: string = record("text", typed);
   if (typed.startsWith("/")) {
     payload = payload + own.map((row: string[]): string => record("command", row[0] + "\n" + row[1])).join("")
@@ -73,7 +77,7 @@ export function suggestions(typed: string): Suggestion[] {
   return ask(typed);
 }
 
-export function markedAt(typed: string): number { return markedFor.get() == typed ? marked.get() : 0; }
+export function markedAt(typed: string): number { return typed == askedText && markedIn.get() == question ? marked.get() : 0; }
 
 /** Mueve la marca. Devuelve false si no hay lista. */
 export function moveSuggestion(delta: number): boolean {
@@ -81,7 +85,7 @@ export function moveSuggestion(delta: number): boolean {
   const count: number = suggestions(typed).length;
   if (count == 0) return false;
   const next: number = (markedAt(typed) + delta + count) % count;
-  markedFor.set(typed);
+  markedIn.set(question);
   marked.set(next);
   return true;
 }

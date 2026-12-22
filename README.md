@@ -400,6 +400,10 @@ con `@dlexport`:
   momento. Recibe el registro `text` (la línea) y, si empieza por `/`, un `command` por cada orden; responde con registros `option` (enter la escribe)
   o `run` (enter la ejecuta): `etiqueta\n<la línea entera>\n<detalle>`, o nada. Las órdenes las pone `plugins/complete.ts`
   (`complete:commands`); para **cambiarlo por otro** carga o instala uno que ofrezca ese mismo servicio: manda el último, y al quitarlo vuelve el de antes.
+  Cómo se ve la lista es la **vista** de `complete:list`, también de `plugins/complete.ts` y también cambiable, aparte de lo demás: `plugin_view`
+  recibe `terminal` o `html`, el tamaño, la marcada y un registro `item` por opción, y devuelve lo pintado: `item` (`<cuál>\n<contenido>`, se puede
+  pulsar) o `line`. Con easy-ui, `paintList` de `panel.ts` hace casi todo; en HTML, escapa los textos con `escapeHtml`. Si no hay vista
+  en HTML se usa la del terminal y, sin ninguna, una lista sencilla. Las teclas las atiende el núcleo.
   Ver `tui/completion.ts` y, de ejemplo, `plugins/models.ts`, `plugins/skills.ts` y `plugins/attach.ts`.
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver

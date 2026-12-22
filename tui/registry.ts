@@ -98,7 +98,7 @@ export function pluginsVersion(): number { return version; }
 
 /** Lo que se puede poner según lo escrito (servicios "complete:…"). Si dos plugins ofrecen el mismo, vale el último. */
 export function completions(payload: string): string[] {
-  const all: string[] = servicesOf("complete:");
+  const all: string[] = servicesOf("complete:").filter((name: string): boolean => name != "list");
   const names: string[] = all.filter((name: string, i: number): boolean => all.indexOf(name) == i);
   const out: string[] = [];
   for (const name of names) {
@@ -109,6 +109,12 @@ export function completions(payload: string): string[] {
     }
   }
   return out;
+}
+
+/** Cómo se enseña eso (la vista de "complete:list"), o "" si nadie lo pinta. También vale el último. */
+export function completionView(surface: string, payload: string): string {
+  const last: Plugin[] = plugins.filter((p: Plugin): boolean => p.services.includes("complete:list")).slice(-1);
+  return last.map((p: Plugin): string => pluginView(p.handle, surface, "complete:list", payload)).join("");
 }
 
 // Lo que los plugins añaden al prompt del sistema (servicios "prompt:…").

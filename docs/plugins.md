@@ -23,6 +23,8 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
 | `boot:<nombre>` | al arrancar o cargarlo | registros |
 | `event:<nombre>` | un proceso suyo escribe una línea (`line\n<texto>`) o acaba (`exit\n<errores>`) | registros |
+| `complete:<nombre>` | con cada letra que se escribe; la carga lleva el registro `text` | registros `option` o `run` con `<etiqueta>\n<la línea entera>\n<detalle>` |
+| `complete:list` | pintar la lista de lo que se ofrece. No es `plugin_call`: es su `plugin_view` | registros `item` (`<cuál>\n<lo pintado>`) y `line`; ver `paintList` en `panel.ts` |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
 Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,
