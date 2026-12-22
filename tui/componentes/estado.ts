@@ -1,7 +1,11 @@
 // La línea de estado (qué está haciendo) y el pie.
-import { View, component, theme, Row, Spread, Spinner, Text, Empty } from "easy-ui/ui";
+import { View, component, theme, Row, Spread, Spinner, Text, Empty, ProgressBar } from "easy-ui/ui";
 import { phase, pendingCall, queue, retryNote, summarizing } from "../agent";
 import { scroll, activity } from "../ui";
+import { step, elapsed } from "../task";
+import { Step, clock } from "../task_format";
+import { useMainWidth } from "../subagents";
+import { truncate, visibleWidth } from "easy-ui/lib/ansi";
 import { Tokens, Suscripcion } from "./uso";
 
 function Actividad(): View {
@@ -10,7 +14,25 @@ function Actividad(): View {
   const waiting: number = queue.get().length;
   const doing: string = now == "wait" ? retryNote.get() : now == "model" ? (summarizing.get() ? "resumiendo" : "pensando") : `ejecutando ${pendingCall.get().tool}`;
   const queued: string = waiting > 0 ? ` · ${waiting} en cola` : "";
+  if (now == "command" && step.get().text.length > 0) return Avance(pendingCall.get().tool, step.get(), queued);
   return Row({}, Spinner({}), Text(`${doing} · esc cancela${queued}`, { color: theme().primary }));
+}
+
+// ⠋ /voice · compilando ████▌     45% · 1:23 · esc cancela
+function Avance(name: string, now: Step, queued: string): View {
+  const width: number = useMainWidth();
+  const known: boolean = now.percent >= 0;
+  const bar: boolean = known && width >= 80;      // en una terminal estrecha, solo el número
+  const end: string = `${known && bar == false ? ` ${now.percent}%` : ""} · ${clock(elapsed.get())} · esc cancela${queued}`;
+  // Si algo no cabe, que sea el texto: cómo cancelar se ve siempre.
+  const room: number = Math.max(10, width - visibleWidth(end) - (bar ? 18 : 3));
+  const color = theme().primary;
+  return Row({ gap: 0 },
+    Spinner({}),
+    Text(" " + truncate(`${name} · ${now.text}`, room), { color: color }),
+    bar ? Text(" ") : Empty(),
+    bar ? ProgressBar({ value: now.percent / 100, width: 15 }) : Empty(),
+    Text(end, { color: color }));
 }
 
 // Lo que hace un plugin por su cuenta, como escuchar.

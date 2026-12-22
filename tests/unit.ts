@@ -2,6 +2,7 @@
 import { Script, Command, parseScript } from "../permissions/shell";
 import { Rule, parseRule, isAllowed, firstMatch, unclear, dangerousRemoval, ruleFor, pathMatches } from "../permissions/rules";
 import { globRegex } from "../search";
+import { Step, parseStep, clock } from "../tui/task_format";
 import { exitProcess } from "estatic:process";
 
 let failures: number = 0;
@@ -67,6 +68,19 @@ for (const one of paths) same(one[0] + " con " + one[1], pathMatches(one[0], one
 
 same("globRegex *.ts", globRegex("*.ts"), "^(.*/)?[^/]*\\.ts$");
 same("globRegex src/**/*.{ts,tsx}", globRegex("src/**/*.{ts,tsx}"), "^src/(.*/)?[^/]*\\.(ts|tsx)$");
+
+// Cómo va una orden: línea del descriptor 3 → lo que se enseña ("" si no es un aviso)
+const steps: string[][] = [
+  ["45 compilando", "45|compilando"], ["- descargando el modelo", "-1|descargando el modelo"], ["0 a", "0|a"], ["250 a", "100|a"],
+  ["env: no existe", ""], ["45", ""], ["45 ", ""], ["4x a", ""], ["", ""], ["1000 a", ""]
+];
+for (const one of steps) {
+  const said: Step = parseStep(one[0]);
+  same("aviso «" + one[0] + "»", said.text.length > 0 ? `${said.percent}|${said.text}` : "", one[1]);
+}
+same("clock 5", clock(5), "0:05");
+same("clock 83", clock(83), "1:23");
+same("clock 3723", clock(3723), "1:02:03");
 
 print(failures == 0 ? "ok   reglas de permisos (" + numberToString(cases.length + paths.length) + " casos)" : numberToString(failures) + " fallo(s)");
 exitProcess(failures == 0 ? 0 : 1);

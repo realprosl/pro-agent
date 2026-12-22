@@ -25,6 +25,14 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `event:<nombre>` | un proceso suyo escribe una línea (`line\n<texto>`) o acaba (`exit\n<errores>`) | registros |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
+Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,
+o `- <qué hace>` si no se sabe cuánto falta. Se ven, con el tiempo que lleva, mientras se ejecuta, y no salen en `result`:
+
+```sh
+echo '- descargando' >&3; curl -fsSLO "$url"
+echo '50 descomprimiendo' >&3; tar xf datos.tar.gz
+```
+
 Los registros se hacen con `record(tipo, texto)` y se concatenan:
 
 - `run` con `<nombre>\n<orden de shell>`: lanza un proceso en segundo plano; lo que escriba llega a `event:<nombre>`.
