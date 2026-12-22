@@ -9,8 +9,8 @@ lleva el bucle *modelo → herramienta → modelo*, las sesiones y los procesos 
 ## Uso
 
 ```bash
-etsc install                      # descarga easy-ui
-./build.sh                        # plugins
+etsc install                      # descarga easy-ui y la librería de WhatsApp
+./build.sh                        # plugins y build/whatsapp-bridge
 etsc build --release              # build/pro-agent
 export DEEPSEEK_API_KEY=...
 cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera la última sesión
@@ -229,6 +229,32 @@ otro micrófono con `option voice_source`. Con varios pro-agent abiertos, el bot
 Más opciones en `tui.conf`: `voice_language`, `voice_hint` (palabras que debe reconocer), `voice_send`, `voice_beep`,
 `voice_button`.
 
+## WhatsApp
+
+Habla con el agente desde el móvil. Usa [estatic-lib-whatsapp](https://github.com/realprosl/estatic-lib-whatsapp), que se
+conecta como un dispositivo vinculado, igual que WhatsApp Web.
+
+```
+/whatsapp link                 enseña el código QR; en el móvil: Dispositivos vinculados > Vincular
+/whatsapp allow +34600111222   ese número puede hablar con el agente (deny se lo quita)
+/whatsapp                      cómo está y quién puede
+/whatsapp off · on · unlink    desconectar, conectar, desvincular y borrar las claves
+```
+
+- **Nadie puede dar órdenes hasta que lo permites.** Lo que escribe un número permitido llega al agente como si lo
+  escribieras tú; de los demás solo sale un aviso y el modelo no lo ve (`option whatsapp_notify off` lo quita).
+- Para hablarle desde tu propio móvil permite tu número y escribe en el chat contigo mismo.
+- El agente contesta con la herramienta `whatsapp`. A quien no está permitido, solo si lo apruebas. Los permisos para
+  escribir ficheros o ejecutar se siguen pidiendo **en el terminal**; con `--yes`, quien esté permitido puede hacer de todo.
+- El código necesita unas 75 columnas y 40 filas. Si no cabe, `/whatsapp image` lo abre como imagen.
+- Solo texto y chats individuales: ni grupos ni archivos.
+- Funciona mientras pro-agent está abierto; con varios, lo lleva el primero. Las claves están en
+  `~/.pro-agent/whatsapp/account`: quien las copie puede leer y escribir como tú.
+- **No es una API oficial**: WhatsApp puede cerrar la cuenta. Prueba con un número que no te importe.
+
+Lo conectado es otro proceso, `build/whatsapp-bridge` (`bridge/`), que `./build.sh` compila. Necesita `flock` (Linux).
+Probado contra un servidor falso, no contra WhatsApp.
+
 ## Skills
 
 El plugin `skills` usa carpetas con un `SKILL.md` ([agentskills.io](https://agentskills.io/specification)).
@@ -281,8 +307,8 @@ function Hola(): View { return Column({}, Text("Hola"), Text(`mido ${panelWidth.
 
 ## Requisitos
 
-Un `etsc` con `--shared`, `@dlexport` y `estatic:dynlib`, `g++` y `curl`. Pruebas: `./test.sh`
-(además necesita `python3`).
+Un `etsc` con `--shared`, `@dlexport`, `estatic:dynlib` y, para WhatsApp, `estatic:crypto` y `estatic:websocket`, `g++` y `curl`. Pruebas: `./test.sh`
+(además necesita `python3` y `node` 22).
 
 ## Instalar un plugin
 

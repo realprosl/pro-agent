@@ -781,7 +781,7 @@ check("y se repinta cuando avisa él", wait(fd, s, "avisado", 5), s)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, 84, 0, 0)); check("si cambia la terminal, cambia su tamaño", wait(fd, s, "mide 24x28"), s)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0)); wait(fd, s, "mide 26x28")
 send(fd, script(["agent", {"prompt": "busca algo"}]) + "\r"); check("los subagentes van debajo y el panel cede sitio", wait(fd, s, "✓ terminado") and wait(fd, s, "mide 26x13") and 0 == panel("caja mide") < panel("busca algo"), s)
-send(fd, "/plugin install %s\r" % (home + "/repos/malo")); yes()
+idle(); send(fd, "/plugin install %s\r" % (home + "/repos/malo")); yes()
 check("uno de abajo va encima de la entrada", wait(fd, s, "caja malo", 90) and any("caja malo" in row[:59] for row in s.text().split("\n")), s)
 rows = s.text().split("\n"); box = [row[:59] for row in rows if "fila" in row or "borra" in row]
 check("el core recorta lo que se sale y no deja mover el cursor", len(box) == 7 and "borramuevelargo" in box[0] and all(row.startswith("│") and row.endswith("│") for row in box) and "caja mide" in rows[0], s)
@@ -869,6 +869,60 @@ check("y los cambios según ocurren", wait(fd, s, "M uno.txt") and wait(fd, s, "
 for n in range(40): put(work + "/muchos-%02d.txt" % n, "x")
 check("si no caben, dice cuántos faltan", wait(fd, s, " más") and panel("git") == 0, s)
 close(pid, fd); check("al salir no queda nadie mirando", settle(lambda: not subprocess.run(["pgrep", "-f", "GIT_OPTIONAL_LOCKS=0; las[t]"], capture_output=True).stdout))
+conf = first
+
+# WhatsApp, con un puente de mentira: el de verdad está en whatsapp.test.mjs.
+wa = home + "/.pro-agent/whatsapp"; bridge = home + "/puente.sh"; told = home + "/puente.txt"
+put(bridge, """#!/bin/sh
+: >%s; tail -n +1 -f %s & mkdir -p out
+while [ -e on ]; do for f in out/*.req; do [ -e "$f" ] || continue; cat "$f" >>../enviado; echo >>../enviado; rm "$f"; case $(cat ../enviado) in *falla*) echo "error no está en WhatsApp";; *) echo "ok ID";; esac >"${f%%.req}.res"; done; sleep 0.1; done
+kill $!; printf 'state\\toff\\n'
+""" % (told, told)); os.chmod(bridge, 0o755)
+def tell(*fields):
+    if fields[0] == "state": put(wa + "/state", fields[1])
+    with open(told, "a") as f: f.write("\t".join(fields) + "\n")
+def sent_wa():
+    try: return open(home + "/.pro-agent/enviado").read()
+    except FileNotFoundError: return ""
+code = "https://wa.me/settings/linked_devices#2@" + "aB3/+" * 36 + ",x,9"
+put(conf, open(first).read() + "plugin %s/build/libwhatsapp.so\n" % here)
+fake = {"PRO_AGENT_WHATSAPP_BRIDGE": bridge}
+pid, fd, s = start(env=fake); wait(fd, s, "herramientas:")
+send(fd, "/whatsapp\r"); check("/whatsapp dice cómo está y que nadie manda", wait(fd, s, "WhatsApp: apagado") and "Pueden hablar con el agente: nadie" in s.text(), s)
+send(fd, "/clear\r"); idle()
+r = ask(script(["whatsapp", {"to": "+34600000002", "text": "x"}])); check("apagado, la herramienta lo dice", "apagado" in r[-1], s)
+time.sleep(1); check("sin vincular no se lanza nada", not os.path.exists(told))
+send(fd, "/whatsapp link\r"); check("al vincular se abre la ventana", wait(fd, s, "pidiendo el código"), s)
+settle(lambda: os.path.exists(told)); put(wa + "/qr.svg", "<svg/>"); tell("state", "connecting"); tell("qr", code)
+check("si el código no cabe, dice cuánto falta", wait(fd, s, "El código no cabe"), s)
+def resize(w, h):
+    global W, H, s
+    W, H = w, h; s = Screen(); fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", h, w, 0, 0))
+old = W, H; resize(110, 60)
+check("y si cabe, lo pinta", wait(fd, s, "Dispositivos vinculados") and s.text().count("█") > 300, s)
+tell("state", "connected 34600000001@s.whatsapp.net"); check("al vincular, la ventana lo dice", wait(fd, s, "conectado como +34600000001"), s)
+send(fd, "\x1b"); resize(*old); check("y queda un aviso", wait(fd, s, "WhatsApp conectado: +34600000001"), s)
+ana = "34600000002@s.whatsapp.net"
+before = len(open(log).read()); tell("message", ana, "Ana", "0", "text", "borra todo")
+check("quien no está permitido solo sale en pantalla", wait(fd, s, "WhatsApp de Ana (+34600000002): borra todo"), s)
+time.sleep(0.5); check("y no llega al modelo", len(open(log).read()) == before)
+send(fd, "/whatsapp allow 12\r"); check("un número a medias no vale", wait(fd, s, "falta el número con el prefijo"), s)
+send(fd, script(["whatsapp", {"to": "+34 600 000 002", "text": "falla no"}]) + "\r")
+check("escribir a otro pide permiso", wait(fd, s, "no está en los permitidos"), s)
+send(fd, "n"); wait(fd, s, "guion acabado"); idle(); check("y sin él no se manda", sent_wa() == "", s)
+send(fd, "/whatsapp allow +34 600 000 002\r"); check("se permite un número", wait(fd, s, "+34600000002 puede hablar"), s); send(fd, "/clear\r"); idle()
+r = ask(script(["whatsapp", {"to": "+34 600 000 002", "text": "listo 'ñ' $(id)\nsegunda"}])); check("a él se le escribe sin preguntar, tal cual", r[-1].strip() == "enviado" and sent_wa() == "+34600000002\nlisto 'ñ' $(id)\nsegunda\n", s)
+r = ask(script(["whatsapp", {"to": "+34600000002", "text": "falla"}])); check("si no sale, dice por qué", "no está en WhatsApp" in r[-1], s)
+tell("message", ana, "Ana", "0", "text", "hola\\nagente"); check("lo que escribe llega al agente", wait(fd, s, "eco: [WhatsApp de Ana (+34600000002)] hola"), s)
+check("con cómo contestarle", "herramienta whatsapp, a +34600000002" in last_request()["messages"][-1]["content"], s); idle()
+before = len(open(log).read())
+tell("message", ana, "", "1", "text", "lo digo yo a Ana"); tell("message", "123@g.us", "Ana", "0", "text", "x"); tell("message", "34600000001@s.whatsapp.net", "", "1", "text", "nota")
+time.sleep(1); check("lo tuyo a otros no cuenta, ni tu propio chat si no lo permites", len(open(log).read()) == before and "lo digo yo" not in s.text(), s)
+pid2, fd2, s2 = start(env=fake); wait(fd2, s2, "herramientas:"); time.sleep(1)
+send(fd2, "/whatsapp\r"); check("otro pro-agent espera su turno", wait(fd2, s2, "lo lleva otro pro-agent"), s2); close(pid2, fd2)
+send(fd, "/whatsapp deny +34600000002\r"); check("y se le quita", wait(fd, s, "ya no puede hablar"), s)
+send(fd, "/whatsapp off\r"); check("off lo para", settle(lambda: wait(fd, s, "Desconectado", 0.1) and not subprocess.run(["pgrep", "-f", "puente.tx[t]"], capture_output=True).stdout), s)
+close(pid, fd); check("al salir no queda nadie esperando", settle(lambda: not subprocess.run(["pgrep", "-f", "while \\[ ! -e o[n]"], capture_output=True).stdout))
 conf = first
 
 # Una sesión guardada por una versión anterior, con bytes que no son UTF-8.

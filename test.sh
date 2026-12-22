@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compila los plugins y el agente, comprueba los errores de configuración y lo
 # maneja en un pseudoterminal contra un servidor falso de la API.
-# Necesita etsc, g++, python3 y curl. Uso: ./test.sh
+# Necesita etsc, g++, python3, node 22 y curl. Uso: ./test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
@@ -32,6 +32,9 @@ for v in 1 2; do   # el mismo plugin en dos versiones, para recargarlo en marcha
 done
 etsc build tests/plugin_gancho.ts --shared --binary "$work/gancho.so" --no-progress >/dev/null
 etsc build tests/unit.ts --binary "$work/unit" --no-progress >/dev/null && "$work/unit" || failures=$((failures + 1))
+deps="$here/.build/deps/whatsapp@main"
+etsc build "$deps/tests/signal_peer.ts" --binary "$work/signal_peer" --no-progress >/dev/null
+WORLD="$deps/tests/world.mjs" BUILD="$work" node --test tests/whatsapp.test.mjs || failures=$((failures + 1))
 HOLA="$work" python3 -I "$here/tests/tui_test.py" || failures=$((failures + 1))
 
 [ "$failures" -eq 0 ] && echo "todo bien" || { echo "$failures fallo(s)"; exit 1; }
