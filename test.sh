@@ -31,6 +31,7 @@ for v in 1 2; do   # el mismo plugin en dos versiones, para recargarlo en marcha
   (cd "$work/v$v" && etsc build hola.ts --shared --binary "$work/hola$v.so" --no-progress >/dev/null)
 done
 etsc build tests/plugin_gancho.ts --shared --binary "$work/gancho.so" --no-progress >/dev/null
+etsc build tests/plugin_completa.ts --shared --alias pro-agent "$here" --binary "$work/completa.so" --no-progress >/dev/null
 etsc build tests/plugin_modelo.ts --shared --alias pro-agent "$here" --binary "$work/modelo.so" --no-progress >/dev/null
 etsc build tests/unit.ts --binary "$work/unit" --no-progress >/dev/null && "$work/unit" || failures=$((failures + 1))
 deps="$here/.build/deps/whatsapp@main"

@@ -27,7 +27,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+o` | salida completa de las herramientas |
 | `ctrl+b` | enseña u oculta la barra de la derecha |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
-| `/` | enseña las órdenes: `↑`/`↓` la marca, `tab` la completa, `enter` la ejecuta y `esc` cierra la lista (en el navegador también se pulsa, y no hay `tab`) |
+| `/` y `@` | enseñan lo que se puede poner: órdenes, modelos detrás de `/model`, skills detrás de `/skill` y ficheros detrás de `@`. `↑`/`↓` mueven la marca, `tab` la escribe, `enter` la elige y `esc` cierra la lista (en el navegador también se pulsa, y no hay `tab`) |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
@@ -396,6 +396,11 @@ con `@dlexport`:
 - `start:<nombre>` devuelve una línea para la pantalla de inicio.
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
+- `complete:<nombre>` ofrece lo que se puede poner según lo que se lleva escrito. Se llama con cada letra, así que tiene que responder al
+  momento. Recibe el registro `text` (la línea) y, si empieza por `/`, un `command` por cada orden; responde con registros `option` (enter la escribe)
+  o `run` (enter la ejecuta): `etiqueta\n<la línea entera>\n<detalle>`, o nada. Las órdenes las pone `plugins/complete.ts`
+  (`complete:commands`); para **cambiarlo por otro** carga o instala uno que ofrezca ese mismo servicio: manda el último, y al quitarlo vuelve el de antes.
+  Ver `tui/completion.ts` y, de ejemplo, `plugins/models.ts`, `plugins/skills.ts` y `plugins/attach.ts`.
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver
   `tui/choice.ts`) o `exec\n<segundos>\n<orden>`. Esa orden puede enseñar cómo va: `echo '45 compilando' >&3` (o `- compilando`, sin
