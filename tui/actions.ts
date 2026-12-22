@@ -2,7 +2,7 @@
 // un proceso suyo dice algo). Son registros:
 //
 //   start    "<nombre>\\n<carga>": ejecuta su servicio worker:<nombre> en otro proceso
-//   run      "<nombre>\\n<orden>": lo mismo con una orden de shell
+//   run      "<nombre>\\n<orden>": lo mismo con una orden de shell, que no ve las claves
 //   stop     "<nombre>": mata ese proceso
 //   status   el texto de estado ("" lo quita)
 //   insert   texto para la entrada        send   mensaje para el modelo
@@ -33,8 +33,9 @@ export function perform(records: string): void {
     const eol: number = value.indexOf("\n");
     const name: string = eol < 0 ? value : value.substring(0, eol);
     const rest: string = eol < 0 ? "" : value.substring(eol + 1);
-    if (kind == "start") startWorker(name, [...subagentProgram(), "--worker", pluginPathOf("worker:" + name), "worker:" + name, rest], told);
-    else if (kind == "run") startWorker(name, ["/bin/sh", "-c", rest], told);
+    if (kind == "start" && hasService("worker:" + name) == false) { activity.set(""); addEntry("error", "falta el plugin " + name); }
+    else if (kind == "start") startWorker(name, [...subagentProgram(), "--worker", pluginPathOf("worker:" + name), "worker:" + name, rest], true, told);
+    else if (kind == "run") startWorker(name, ["/bin/sh", "-c", rest], false, told);
     else if (kind == "stop") stopWorker(name);
     else if (kind == "refresh") refreshPanel(name);
     else if (kind == "open") showWindow(name);

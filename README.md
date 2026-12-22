@@ -218,6 +218,14 @@ Pulsa `ctrl+r` o el botón de play/pausa de unos cascos Bluetooth, espera el pit
 repitiendo), y `esc` lo cancela. Lo dictado con los cascos **se envía**; con `ctrl+r` se escribe donde está el
 cursor. Todo ocurre en tu equipo con [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y el audio se borra al terminar.
 
+**¿Va lento?** `/voice-deep` hace que transcriba la [API de voz de DeepSeek](https://api-docs.deepseek.com/guides/asr/)
+con tu misma `DEEPSEEK_API_KEY`, aunque estés chateando con otro modelo. No hay que instalar Whisper, y lo demás funciona
+igual. A cambio, **el audio se envía a DeepSeek** y se paga aparte, por segundos. Detecta el idioma sola y cada dictado
+dura 115 segundos como mucho. Se recuerda entre sesiones; `/voice-deep off` vuelve a Whisper. Es un plugin aparte
+(`plugins/voice_deep.ts`).
+
+Con Whisper:
+
 1. `/voice install` compila whisper.cpp y descarga el modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un
    equipo lento, `/voice install small-q5_1` (181 MB) y `option voice_model small-q5_1` en `tui.conf`. Necesita git,
    cmake, un compilador de C++ y curl. Mientras tanto se ve qué está haciendo, cuánto lleva y el tiempo; `esc` lo cancela.
@@ -402,7 +410,7 @@ con `@dlexport`:
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`; cualquier plugin puede añadir otras con `secrets:<nombre>`.
 - Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
   se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con
-  registros: `start` ejecuta su servicio `worker:<nombre>` en otro proceso, `run` una orden, `stop` lo para, y
+  registros: `start` ejecuta el servicio `worker:<nombre>` (suyo o de otro plugin) en otro proceso, `run` una orden (sin las claves en su entorno), `stop` lo para, y
   `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla, `refresh` repinta su panel y `open` y `close` son para su ventana. Ver `tui/actions.ts` y, de ejemplo,
   `plugins/voice.ts`.
 

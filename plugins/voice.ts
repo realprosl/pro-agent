@@ -1,6 +1,7 @@
 // Dictado: graba el micrófono, lo transcribe en el equipo con whisper.cpp y lo escribe o
 // lo envía. Se empieza con ctrl+r o con el botón de play/pausa de unos cascos Bluetooth, y
 // termina solo al dejar de hablar (o repitiendo). Linux.
+// Con /voice-deep encendido, la grabación se le pasa a ese plugin para que la transcriba.
 //
 //   boot:voice          empieza a vigilar el botón
 //   key:ctrl+r, key:escape
@@ -11,7 +12,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from "estatic:fs";
 import process from "estatic:process";
 import { record, parseTranscript } from "../common";
 import { line } from "../views";
-import { Settings, readSettings, voiceFolder, hasProgram, whisperPath, modelPath, recorder, knownModel, installScript, findButton, buttonRule, canRead } from "../voice/setup";
+import { Settings, readSettings, voiceFolder, hasProgram, whisperPath, modelPath, recorder, knownModel, installScript, findButton, buttonRule, canRead, deepChosen } from "../voice/setup";
 import { recordAndTranscribe } from "../voice/record";
 import { buttonScript } from "../voice/button";
 
@@ -33,7 +34,7 @@ function stopFile(): string { return voiceFolder() + "/parar-" + numberToString(
 // Empieza o, si ya está grabando, termina.
 function toggle(button: boolean): string {
   if (recording) { writeFileSync(stopFile(), ""); return ""; }
-  if (recorder(settings).length == 0 || whisperPath(settings).length == 0 || modelPath(settings).length == 0) return record("notice", "para dictar falta algo: mira /voice");
+  if (recorder(settings).length == 0 || (deepChosen() == false && (whisperPath(settings).length == 0 || modelPath(settings).length == 0))) return record("notice", "para dictar falta algo: mira /voice");
   mkdirSync(voiceFolder(), { recursive: true });
   rmSync(stopFile());
   recording = true;
@@ -53,6 +54,9 @@ function ended(actions: string): string {
   return actions + record("status", "");
 }
 
+// Lo dictado: ¿se envía o solo se escribe?
+function delivery(): string { return settings.send == "always" || (settings.send == "button" && fromButton) ? "send" : "insert"; }
+
 function heard(text: string): string {
   const space: number = text.indexOf(" ");
   const what: string = space < 0 ? text : text.substring(0, space);
@@ -60,7 +64,8 @@ function heard(text: string): string {
   if (what == "listening") return listening(1);
   if (what == "level") return listening(rest.charCodeAt(0) - 48);
   if (what == "transcribing") return record("status", "transcribiendo…");
-  if (what == "text") return ended(record(settings.send == "always" || (settings.send == "button" && fromButton) ? "send" : "insert", rest));
+  if (what == "text") return ended(record(delivery(), rest));
+  if (what == "recorded") return ended("") + record("status", "transcribiendo…") + record("start", "voice-deep\n" + delivery() + "\n" + rest);
   if (what == "nothing") return ended(record("notice", rest));
   if (what == "error") return ended(record("error", "dictado: " + rest));
   return "";
@@ -93,11 +98,14 @@ function state(): string {
   const tool: string = recorder(settings);
   const whisper: string = whisperPath(settings);
   const model: string = modelPath(settings);
+  const deep: boolean = deepChosen();
+  const missing: string = deep ? "  · sin " : "  ✗ ";
   const out: string[] = [
     "Dictado: ctrl+r, o el botón de play/pausa de los cascos",
+    (deep ? "  ✓ transcribe DeepSeek (/voice-deep off vuelve a Whisper)" : "  ✓ transcribe Whisper en tu equipo (/voice-deep usa DeepSeek, más rápido)"),
     (tool.length > 0 ? "  ✓ grabadora: " + tool.split(" ")[0] : "  ✗ grabadora: instala pulseaudio-utils o pipewire"),
-    (whisper.length > 0 ? "  ✓ whisper: " + whisper : "  ✗ whisper: /voice install"),
-    (model.length > 0 ? "  ✓ modelo: " + settings.model : "  ✗ modelo " + settings.model + ": /voice install")
+    (whisper.length > 0 ? "  ✓ whisper: " + whisper : missing + "whisper: /voice install"),
+    (model.length > 0 ? "  ✓ modelo: " + settings.model : missing + "modelo " + settings.model + ": /voice install")
   ];
   if (settings.button == false) out.push("  · botón: desactivado (voice_button off)");
   else if (device[0].length == 0) out.push("  ✗ botón: no veo unos cascos Bluetooth conectados");
@@ -134,7 +142,7 @@ function command(payload: string): Result<string> {
   }
   if (service == "worker:voice-record") { recordAndTranscribe(settings, payload); return ok(""); }
   if (service == "command:voice") return command(payload);
-  if (service == "start:voice") return ok(whisperPath(settings).length > 0 && modelPath(settings).length > 0 ? "voz: ctrl+r o el botón de los cascos" : "voz: sin instalar (/voice install)");
+  if (service == "start:voice") return ok(deepChosen() || (whisperPath(settings).length > 0 && modelPath(settings).length > 0) ? "voz: ctrl+r o el botón de los cascos" : "voz: sin instalar (/voice install, o /voice-deep)");
   return err<string>("servicio desconocido: " + service);
 }
 
