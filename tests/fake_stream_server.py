@@ -1,5 +1,5 @@
 """Servidor falso de /chat/completions en streaming (SSE), con tool_calls troceadas."""
-import json, sys, time
+import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = sys.argv[2] if len(sys.argv) > 2 else None
@@ -44,6 +44,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/tools/asr":   # voz a texto: guarda lo que llega junto al registro
+            with open(LOG + ".voz", "wb") as f: f.write(self.headers["Content-Type"].encode() + b"\n" + raw)
+            good = self.headers.get("Authorization") == "Bearer test-key"
+            busy = good and os.path.exists(LOG + ".saturado")
+            self.send_response(503 if busy else 200 if good else 401); self.end_headers()
+            self.wfile.write(json.dumps({"request_id": "1", "text": "Desde la «nube».", "duration_ms": 1000} if good and not busy else {"error": {"message": "no"}}).encode()); return
         try: request = json.loads(raw.decode("utf-8"))
         except ValueError as error:   # como las API reales: UTF-8 no válido = 400
             self.send_response(400); self.end_headers()

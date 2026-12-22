@@ -15,12 +15,14 @@ export function workerNames(): string[] { return workers.map((w: Worker): string
 
 function alive(id: number): boolean { return workers.some((w: Worker): boolean => w.id == id); }
 
-export function startWorker(name: string, argv: string[], onEvent: (name: string, event: string) => void): void {
+// `secrets`: si ve las claves. Un servicio worker: es código del plugin, que ya las ve en el
+// agente; una orden de shell, no.
+export function startWorker(name: string, argv: string[], secrets: boolean, onEvent: (name: string, event: string) => void): void {
   stopWorker(name);
   nextId = nextId + 1;
   const id: number = nextId;
   const args: string[] = ["/bin/sh", "-c", wrapper, "sh", "env"];
-  for (const hidden of hiddenVariables()) { args.push("-u"); args.push(hidden); }
+  if (secrets == false) { for (const hidden of hiddenVariables()) { args.push("-u"); args.push(hidden); } }
   for (const part of argv) args.push(part);
   const child = child_process.spawn("setsid", args);
   workers.push({ name: name, id: id, input: child.stdin });
