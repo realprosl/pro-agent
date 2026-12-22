@@ -56,7 +56,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -217,7 +217,7 @@ cursor. Todo ocurre en tu equipo con [whisper.cpp](https://github.com/ggml-org/w
 
 1. `/voice install` compila whisper.cpp y descarga el modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un
    equipo lento, `/voice install small-q5_1` (181 MB) y `option voice_model small-q5_1` en `tui.conf`. Necesita git,
-   cmake, un compilador de C++ y curl.
+   cmake, un compilador de C++ y curl. Mientras tanto se ve qué está haciendo, cuánto lleva y el tiempo; `esc` lo cancela.
 2. `/voice` dice qué falta. La primera vez, el botón necesita permiso: muestra la orden, que solo abre los botones de
    cascos (dispositivos `(AVRCP)`), no tu teclado.
 3. Instala `evtest`. Con él, el botón es solo de pro-agent mientras está abierto; sin él, la música responde también.
@@ -386,7 +386,8 @@ con `@dlexport`:
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver
-  `tui/choice.ts`) o `exec\n<segundos>\n<orden>`.
+  `tui/choice.ts`) o `exec\n<segundos>\n<orden>`. Esa orden puede enseñar cómo va: `echo '45 compilando' >&3` (o `- compilando`, sin
+  porcentaje). Ver `tui/task.ts` y, de ejemplo, `voice/setup.ts`.
 - El modelo ofrece `llm:request`, `llm:event`, `llm:model` y, para admitir modelos guardados, `llm:use` (ver `plugins/llm_openai.ts`; sus registros `usage` y
   `quota` alimentan el pie). Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`; cualquier plugin puede añadir otras con `secrets:<nombre>`.

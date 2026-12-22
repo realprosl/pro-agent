@@ -11,6 +11,11 @@ let expired: boolean = false;
 let output: (chunk: string) => void = (chunk: string): void => {};
 let finished: (code: number, errors: string, timedOut: boolean) => void = (code: number, errors: string, timedOut: boolean): void => {};
 let exitCode: number = 0;
+// Quien quiere ver lo que llega por stderr, línea a línea. Las que recoge (true) no cuentan
+// como errores.
+let watching: boolean = false;
+let watcher: (line: string) => boolean = (line: string): boolean => false;
+export function watchErrors(onLine: (line: string) => boolean): void { watching = true; watcher = onLine; }
 // Con su propio grupo se puede matar a un proceso con sus hijos. En modo -p se quedan en
 // el del agente, para que ctrl+c (o quien lo lanzó) los pare también a ellos.
 let ownGroup: boolean = true;
@@ -37,6 +42,7 @@ export function runProcess(program: string, args: string[], input: string, secon
   errorText = "";
   exitCode = -1;
   expired = false;
+  watching = false;
   deadline = Date.now() + seconds * 1000;
   output = onOutput;
   finished = onDone;
@@ -58,6 +64,12 @@ export function runProcess(program: string, args: string[], input: string, secon
     if (pid.length == 0 && errorText.indexOf("\n") >= 0) {
       pid = errorText.substring(0, errorText.indexOf("\n"));
       errorText = errorText.substring(errorText.indexOf("\n") + 1);
+    }
+    if (watching && pid.length > 0) {
+      const lines: string[] = errorText.split("\n");
+      const partial: string = lines[lines.length - 1];
+      const sink = watcher;
+      errorText = lines.slice(0, -1).filter((line: string): boolean => sink(line) == false).map((line: string): string => line + "\n").join("") + partial;
     }
   });
   child.on("exit", (code: number) => {

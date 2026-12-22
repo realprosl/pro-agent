@@ -27,6 +27,7 @@ import { openSessions, stopSaving, newSession, resumeSession, resumedUsage, addE
 import { setBasePrompt, refreshSystem } from "./system";
 import { restoreUsage, tickMinute } from "./usage";
 import { checkDeadline } from "./proc";
+import { tickTask } from "./task";
 
 function fail(message: string): void {
   printError("pro-agent: " + message);
@@ -150,7 +151,7 @@ addEntry("view", line("title", "pro-agent") + start.map((text: string): string =
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
 
-setInterval(() => { checkDeadline(); }, 200);
+setInterval(() => { checkDeadline(); tickTask(); }, 200);
 tickMinute();
 setInterval(() => { tickMinute(); }, 10000);
 if (headless) runHeadless(prompt, asJson, progress);
