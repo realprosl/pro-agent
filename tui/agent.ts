@@ -4,14 +4,14 @@ import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record, cleanUtf8 } from "../common";
 import { addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
-import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, hasService, contextLimit, compactAt } from "./registry";
+import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, modelPath, hasService, contextLimit, compactAt } from "./registry";
 import { runProcess, cancelProcess, watchErrors } from "./proc";
 import { beginTask, endTask, readStep } from "./task";
 import { draft } from "./ui";
 import { Verdict, checkTool, filterResult, checkCompact } from "./hooks";
 import { report } from "./progress";
 import { beginOutput, addOutput, endOutput, shorten } from "./output";
-import { subagentArgs, beginSubagent, readSubagent, endSubagent } from "./subagent";
+import { subagentArgs, workerVariable, beginSubagent, readSubagent, endSubagent } from "./subagent";
 import { closeSubagent, clearSubagents } from "./subagents";
 import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
 import { Attachment, Message, attached } from "./attachments";
@@ -65,6 +65,8 @@ let finishReason: string = "";
 let httpStatus: number = 0;
 let retryAfter: number = 0;
 let busy: boolean = false;      // el proveedor dice que es pasajero
+let again: boolean = false;     // el plugin necesitaba un paso previo (renovar su sesión): se repite ya
+let repeats: number = 0;
 let startedAt: number = 0;
 let retries: number = 0;
 let waitId: number = 0;         // invalida la espera en marcha al cancelar
@@ -77,6 +79,7 @@ let allowed: string[] = [];
 
 const maxCompactFailures: number = 3;
 const maxRetries: number = 4;
+const maxRepeats: number = 20;
 const maxRetryWait: number = 60;
 
 export function setSystemPrompt(text: string): void { systemPrompt = text; }
@@ -103,6 +106,7 @@ function resetReply(): void {
   httpStatus = 0;
   retryAfter = 0;
   busy = false;
+  again = false;
   cutCall = -1;
   callIds = [];
   callNames = [];
@@ -111,12 +115,15 @@ function resetReply(): void {
 }
 
 function handleLine(line: string): void {
-  if (line.startsWith("data:") == false && line.startsWith("http:") == false && line.startsWith("quota:") == false) {
-    if (otherText.length < 2000) otherText = otherText + line;
-    return;
-  }
+  if (line.length == 0) return;
   const events = callService("llm:event", line);
   if (events.isOk() == false) { failure = events.error(); return; }
+  if (events.value().length == 0) {
+    // Lo que el plugin no entiende suele ser el motivo de un fallo.
+    const known: boolean = line.startsWith("data:") || line.startsWith("http:") || line.startsWith("quota:");
+    if (known == false && otherText.length < 2000) otherText = otherText + line;
+    return;
+  }
   const parsed = parseTranscript(events.value());
   if (parsed.isOk() == false) return;
   const kinds: string[] = parsed.value().roles;
@@ -154,6 +161,8 @@ function handleLine(line: string): void {
       addEntry("info", value);
     } else if (kind == "retry") {
       busy = true;
+    } else if (kind == "again") {
+      again = true;
     } else if (kind == "done") {
       sawDone = true;
     }
@@ -185,6 +194,7 @@ function startModel(): void {
   }
   steps = steps + 1;
   retries = 0;
+  repeats = 0;
   if (tooFull() && startAutoCompact("")) return;
   sendRequest();
 }
@@ -254,7 +264,9 @@ function sendRequest(): void {
     return;
   }
   phase.set("model");
-  runProcess("curl", ["-K", "-"], request.value(), 660, onModelChunk, onModelDone);
+  // La mayoría pide un curl; "run\n<orden de shell>" es otro programa, que escribe líneas para llm:event.
+  if (request.value().startsWith("run\n")) runProcess("env", [workerVariable(modelPath()), "/bin/sh", "-c", request.value().substring(4)], "", 660, onModelChunk, onModelDone);
+  else runProcess("curl", ["-K", "-"], request.value(), 660, onModelChunk, onModelDone);
 }
 
 // ¿Es un fallo pasajero? Saturación, red o una respuesta que se cae a medias.
@@ -329,6 +341,11 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   if (lineBuffer.length > 0) handleLine(lineBuffer.trim());
   lineBuffer = "";
   endRequest();
+  if (again && failure.length == 0 && repeats < maxRepeats) {
+    repeats = repeats + 1;
+    sendRequest();
+    return;
+  }
   // Algunos servidores no mandan [DONE], pero sí por qué terminaron.
   if (code == 0 && finishReason.length > 0) sawDone = true;
   // Un error que llega dentro de la respuesta es definitivo.

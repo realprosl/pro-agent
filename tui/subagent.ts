@@ -3,6 +3,7 @@
 // (--progress) y aquí se ve según llega.
 import JSON from "estatic:json";
 import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber } from "estatic:json";
+import { shellQuote } from "../common";
 import { chosenModels } from "./registry";
 import { addSpent } from "./usage";
 import { addSubagent, logSubagent, closeSubagent } from "./subagents";
@@ -15,6 +16,12 @@ export function setSelf(path: string, configPath: string): void { program = path
 
 // El propio pro-agent con su configuración.
 export function subagentProgram(): string[] { return [program, "--config", config]; }
+
+/** Para las órdenes de un plugin: con `eval "$PRO_AGENT_WORKER" worker:<nombre> '<carga>'` ejecutan un servicio
+    suyo en otro proceso, con su entrada y su salida. `path` es su librería. */
+export function workerVariable(path: string): string {
+  return "PRO_AGENT_WORKER=" + [...subagentProgram(), "--worker", path].map((part: string): string => shellQuote(part)).join(" ");
+}
 
 // Para ejecutarlo con env; la petición va por la entrada.
 export function subagentArgs(): string[] {

@@ -751,6 +751,25 @@ pid, fd, s = start(); check("si al de por defecto le falta la clave, avisa y sig
 send(fd, "/models remove otro\r"); check("se quita", wait(fd, s, "Quitado otro") and "otro" not in open(home + "/.pro-agent/models").read(), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models")
 
+# --- Varios plugins de modelo a la vez ---
+import socket, urllib.request
+if os.environ.get("HOLA"):
+    pid, fd, s = start(); wait(fd, s, "herramientas:")
+    send(fd, "/plugin load %s/modelo.so\r" % os.environ["HOLA"]); check("otro plugin de modelo se carga junto al que hay", wait(fd, s, "eco2: cargado"), s)
+    send(fd, "sigo aquí\r"); check("y se sigue con el de antes", wait(fd, s, "eco: sigo aquí"), s); time.sleep(1.0)
+    send(fd, "/model\r"); check("/model enseña también los suyos", wait(fd, s, "eco2/dos") and "el segundo" in s.text() and "› base" in s.text(), s); send(fd, "\x1b"); time.sleep(0.3)
+    send(fd, "/model eco2/dos\r"); check("se elige", wait(fd, s, "modelo: eco2/dos") and wait(fd, s, "─ eco2/dos ─"), s)
+    send(fd, "buenas\r"); check("responde una orden suya, tras un paso previo", wait(fd, s, "dos: buenas"), s); time.sleep(1.0)
+    send(fd, "/model uno\r"); wait(fd, s, "modelo: uno"); send(fd, "otra\r"); check("un nombre suelto sigue en el mismo plugin", wait(fd, s, "uno: otra"), s); time.sleep(1.0)
+    with socket.socket() as free: free.bind(("127.0.0.1", 0)); back = free.getsockname()[1]
+    send(fd, "/eco2 %d\r" % back); wait(fd, s, "esperando al navegador")
+    try: urllib.request.urlopen("http://127.0.0.1:%d/favicon.ico" % back, timeout=5); other = 200
+    except urllib.error.HTTPError as e: other = e.code
+    page = urllib.request.urlopen("http://127.0.0.1:%d/vuelta?code=a%%20b" % back, timeout=5).read().decode()
+    check("una orden puede esperar al navegador", other == 404 and "Vuelve a pro-agent" in page and wait(fd, s, "ha traído code=a%20b"), s)
+    send(fd, "/plugin unload eco2\r"); check("al quitarlo vuelve al otro", wait(fd, s, "se usa fake: no está el plugin eco2") and wait(fd, s, "─ fake ─"), s)
+    close(pid, fd)
+
 # /plugin install.
 def source(name, says): return """import { parseTranscript } from "pro-agent/common";
 @dlexport("plugin_info") function info(): string { return "%s\\ncommand:%s"; }
