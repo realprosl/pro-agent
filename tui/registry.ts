@@ -6,6 +6,7 @@ import { signal } from "easy-ui/ui";
 import { line } from "../views";
 import { option } from "../common";
 import { pluginsFolder } from "../paths";
+import { clearQuotas } from "./usage";
 import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
 interface Plugin { name: string; path: string; handle: number; services: string[]; }
@@ -22,7 +23,24 @@ let confirmList: string = "write,edit,bash";
 let shareKey: boolean = false;
 let compactPercent: number = 80;
 
+// Puede haber varios plugins de modelo: los servicios "llm:…" son del que esté en uso, y sin
+// elegir ninguno, del primero.
+let activeModel: string = "";
+function isModel(plugin: constRef<Plugin>): boolean { return plugin.services.includes("llm:request") && plugin.services.includes("llm:event"); }
+function modelPlugins(): Plugin[] { return plugins.filter((p: Plugin): boolean => isModel(p)); }
+function useModelPlugin(name: string): void {
+  if (name == activeModel) return;
+  activeModel = name;
+  clearQuotas();
+}
+
 function findService(service: string): number {
+  if (service.startsWith("llm:")) {
+    const all: Plugin[] = modelPlugins();
+    const chosenOne: Plugin[] = all.filter((p: Plugin): boolean => p.name == activeModel);
+    for (const plugin of (chosenOne.length > 0 ? chosenOne : all).slice(0, 1)) { if (plugin.services.includes(service)) return plugin.handle; }
+    return -1;
+  }
   for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.handle; }
   return -1;
 }
@@ -111,8 +129,14 @@ export function callService(service: string, payload: string): Result<string, st
 export function hiddenVariables(): string[] {
   if (shareKey) return [];
   const services: string[] = servicesOf("secrets:").map((name: string): string => "secrets:" + name);
-  if (hasService("llm:secrets")) services.push("llm:secrets");
   const out: string[] = [];
+  // Las claves de todos los modelos, no solo las del que está en uso.
+  for (const plugin of modelPlugins()) {
+    if (plugin.services.includes("llm:secrets") == false) continue;
+    const found = callPlugin(plugin.handle, "llm:secrets", "");
+    if (found.isOk() == false) continue;
+    for (const name of found.value().split(",")) { if (name.length > 0 && out.includes(name) == false) out.push(name); }
+  }
   for (const service of services) {
     const found = callService(service, "");
     if (found.isOk() == false) continue;
@@ -125,16 +149,57 @@ export function hiddenVariables(): string[] {
 export const modelName = signal<string>("?");
 
 // Lo elegido, en orden: un modelo guardado (con sus ajustes) y, encima, un nombre suelto,
-// que solo cambia el modelo y sigue con el mismo proveedor.
-interface Choice { name: string; settings: string; }
+// que solo cambia el modelo y sigue con el mismo proveedor. `plugin` es el del modelo, si se
+// eligió uno: "chatgpt" o "chatgpt/<modelo>".
+interface Choice { name: string; settings: string; plugin: string; }
+function isBase(c: constRef<Choice>): boolean { return c.settings.length > 0 || c.plugin.length > 0; }
 let chosen: Choice[] = [];
 
 /** Los nombres con los que otro pro-agent quedaría igual (--model, uno por cada uno). */
 export function chosenModels(): string[] { return chosen.map((c: Choice): string => c.name); }
 /** El modelo guardado en uso, o "base". */
-export function savedModel(): string { return chosen.length > 0 && chosen[0].settings.length > 0 ? chosen[0].name : "base"; }
+export function savedModel(): string { return chosen.length > 0 && isBase(chosen[0]) ? chosen[0].name : "base"; }
+
+/** Los modelos que ofrecen los plugins que llevan los suyos ("llm:models"): "chatgpt/<modelo>\tdetalle". */
+export function pluginModels(): string[] {
+  const out: string[] = [];
+  for (const plugin of modelPlugins()) {
+    if (plugin.services.includes("llm:models") == false) continue;
+    const list = callPlugin(plugin.handle, "llm:models", "");
+    if (list.isOk() == false) continue;
+    for (const row of list.value().split("\n")) {
+      if (row.length > 0) out.push(plugin.name + (row.startsWith("\t") ? "" : "/") + row);
+    }
+  }
+  return out;
+}
+
+// El plugin de modelo que se pide con "nombre" o "nombre/modelo", o "".
+function askedPlugin(name: string): string {
+  for (const plugin of modelPlugins()) { if (name == plugin.name || name.startsWith(plugin.name + "/")) return plugin.name; }
+  return "";
+}
 
 function applyModel(choice: Choice): Result<string, string> {
+  const before: string = activeModel;
+  // Los guardados son del plugin que los admite.
+  if (choice.settings.length > 0) {
+    for (const plugin of modelPlugins().filter((p: Plugin): boolean => p.services.includes("llm:use")).slice(0, 1)) useModelPlugin(plugin.name);
+  } else if (choice.plugin.length > 0) useModelPlugin(choice.plugin);
+  const done = applyTo(choice);
+  if (done.isOk() == false) useModelPlugin(before);
+  return done;
+}
+
+function applyTo(choice: Choice): Result<string, string> {
+  if (choice.plugin.length > 0) {
+    if (modelPlugins().some((p: Plugin): boolean => p.name == choice.plugin) == false) return err<string>("no está el plugin " + choice.plugin);
+    const picked = callService("llm:model", choice.name.substring(choice.plugin.length + 1));
+    if (picked.isOk() == false) return picked;
+    const label: string = choice.plugin + (picked.value().length > 0 ? "/" + picked.value() : "");
+    modelName.set(label);
+    return ok(label);
+  }
   if (choice.settings.length > 0 && hasService("llm:use") == false) return err<string>("el plugin del modelo no admite modelos guardados");
   const model = choice.settings.length > 0 ? callService("llm:use", choice.settings) : callService("llm:model", choice.name);
   if (model.isOk() == false) return model;
@@ -147,28 +212,31 @@ function applyModel(choice: Choice): Result<string, string> {
 // nombre que le da el proveedor. "" deja el que hay. Devuelve cómo se enseña el que queda.
 export function selectModel(name: string): Result<string, string> {
   if (name.length == 0) {
-    if (modelName.peek() == "?") return applyModel({ name: "", settings: "" });
+    if (modelName.peek() == "?") return applyModel({ name: "", settings: "", plugin: "" });
     return ok(modelName.peek());
   }
   const found = hasService("model:find") ? callService("model:find", name) : ok<string, string>("");
   if (found.isOk() == false) return found;
-  const choice: Choice = { name: name, settings: found.value() };
+  const choice: Choice = { name: name, settings: found.value(), plugin: found.value().length > 0 ? "" : askedPlugin(name) };
   const done = applyModel(choice);
   if (done.isOk() == false) return done;
-  const before: Choice[] = chosen.filter((c: Choice): boolean => c.settings.length > 0);
-  chosen = choice.settings.length > 0 ? [choice] : [...before, choice];
+  const before: Choice[] = chosen.filter((c: Choice): boolean => isBase(c));
+  chosen = isBase(choice) ? [choice] : [...before, choice];
   return done;
 }
 
 // Tras cambiar un plugin, el del modelo puede ser otro o empezar de cero: se le vuelve a
 // pasar lo elegido. Si no lo admite, se sigue con el suyo; devuelve por qué, o "".
 export function reapplyModel(): string {
-  applyModel({ name: "", settings: "" });
+  useModelPlugin("");
+  applyModel({ name: "", settings: "", plugin: "" });
   for (let i = 0; i < chosen.length; i++) {
     const again: Choice = chosen[i];
     const done = applyModel(again);
     if (done.isOk()) continue;
     chosen = [];
+    useModelPlugin("");
+    applyModel({ name: "", settings: "", plugin: "" });
     return `se usa ${modelName.peek()}: ${done.error()}`;
   }
   return "";
@@ -202,8 +270,8 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   let placed: boolean = false;
   for (const plugin of plugins) {
     let clash: string = plugin.name == fresh.name ? "el nombre " + fresh.name : "";
-    // Los ganchos se encadenan: puede haber varios del mismo evento.
-    for (const service of fresh.services) { if (service.startsWith("hook:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
+    // Los ganchos se encadenan: puede haber varios del mismo evento. Y varios modelos.
+    for (const service of fresh.services) { if (service.startsWith("hook:") == false && service.startsWith("llm:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
     if (clash.length == 0) { next.push(plugin); continue; }
     if (replace == false) {
       unloadPlugin(fresh.handle);
@@ -226,6 +294,13 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
 // La librería que ofrece un servicio.
 export function pluginPathOf(service: string): string {
   for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.path; }
+  return "";
+}
+
+/** La librería del modelo en uso. */
+export function modelPath(): string {
+  const handle: number = findService("llm:request");
+  for (const plugin of plugins) { if (plugin.handle == handle) return plugin.path; }
   return "";
 }
 

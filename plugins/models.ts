@@ -120,8 +120,13 @@ function baseDetail(): string { return baseModel + " · " + (fromEnv ? "variable
 
 function list(): string { return [baseName + "\t" + baseDetail(), ...saved.map((m: Saved): string => m.name + "\t" + detail(m))].join("\n"); }
 
+// Los de otros plugins ("chatgpt/<modelo>"), que llegan con cada orden: "nombre\ndetalle".
+let available: string[] = [];
+function offered(name: string): boolean { return available.some((row: string): boolean => name == row.split("\n")[0] || name == row.split("/")[0]); }
+
 function choose(): string {
-  const options: string[] = list().split("\n").map((row: string): string => {
+  const rows: string[] = [list(), ...available.map((row: string): string => row.replace("\n", "\t") + (row.split("\n")[0] == preferred ? " · por defecto" : ""))];
+  const options: string[] = rows.join("\n").split("\n").map((row: string): string => {
     const parts: string[] = row.split("\t");
     return record("option", parts[0] + "\n/model " + parts[0] + "\n" + parts[1]);
   });
@@ -132,7 +137,7 @@ function stored(text: string): Result<string> { return save() ? ok("done\n" + te
 
 function command(text: string): Result<string> {
   if (text.length == 0) {
-    if (saved.length > 0) return ok(choose());
+    if (saved.length > 0 || available.length > 0) return ok(choose());
     return ok("done\nNo hay modelos guardados; se usa " + baseModel + ".\n" + usage + "\nEjemplo: /models add local model=qwen3 url=http://localhost:11434/v1");
   }
   const space: number = text.indexOf(" ");
@@ -146,7 +151,7 @@ function command(text: string): Result<string> {
     return stored("Guardado " + fresh.name + ". Para usarlo: /model " + fresh.name + (lacksKey(fresh) ? "\nOjo: falta la variable de entorno " + fresh.key + "; expórtala antes de abrir pro-agent" : ""));
   }
   if (action == "remove" || action == "default") {
-    if (rest != baseName && named(rest).length == 0) return err<string>("no hay ningún modelo guardado " + rest);
+    if (rest != baseName && named(rest).length == 0 && (action == "default" && offered(rest)) == false) return err<string>("no hay ningún modelo guardado " + rest);
     if (action == "default") {
       preferred = rest == baseName ? "" : rest;
       return stored("Desde la próxima vez se empieza con " + rest);
@@ -167,7 +172,9 @@ function command(text: string): Result<string> {
   if (service == "secrets:models") return ok(saved.map((m: Saved): string => m.key).filter((key: string): boolean => key.length > 0).join(","));
   if (service == "command:models") {
     const parsed = parseTranscript(payload);
-    return parsed.isOk() ? command(parsed.value().contents[0].trim()) : err<string>(parsed.error());
+    if (parsed.isOk() == false) return err<string>(parsed.error());
+    available = parsed.value().contents.filter((text: string, i: number): boolean => parsed.value().roles[i] == "available");
+    return command(parsed.value().contents[0].trim());
   }
   return err<string>("servicio desconocido: " + service);
 }

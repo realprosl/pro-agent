@@ -55,7 +55,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -110,6 +110,9 @@ El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambia
   `bash` no ve esas variables. Sin `url` se usa el proveedor de la configuración. También vale `thinking=off`.
 - `base` es el de `tui.conf`, o el de las variables `OPENAI_*`, que mandan sobre el de por defecto.
 - Con un nombre que no está guardado, `/model` y `--model` cambian solo el modelo y siguen con el mismo proveedor.
+- **Con tu suscripción** de ChatGPT o de Claude en vez de una clave: [pro-agent-subs](https://github.com/realprosl/pro-agent-subs).
+  Puede haber varios plugins de modelo cargados: `/model chatgpt/<modelo>` o `/model cc/opus` pasan de uno a otro, también con
+  `--model` y `/models default`, y la conversación sigue.
 - Los agentes encargados usan el mismo modelo que tú. Todo está en `~/.pro-agent/models`, un modelo por línea.
 
 ## Permisos
@@ -388,8 +391,14 @@ con `@dlexport`:
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver
   `tui/choice.ts`) o `exec\n<segundos>\n<orden>`. Esa orden puede enseñar cómo va: `echo '45 compilando' >&3` (o `- compilando`, sin
   porcentaje). Ver `tui/task.ts` y, de ejemplo, `voice/setup.ts`.
+- Una orden también puede responder `callback\n<puerto>\n<ruta>\n<texto>`: enseña el texto, espera cinco minutos a que el navegador vuelva a
+  `http://127.0.0.1:<puerto><ruta>?…` (para entrar en una cuenta) y la vuelve a llamar con lo que traía, en el registro `callback`.
 - El modelo ofrece `llm:request`, `llm:event`, `llm:model` y, para admitir modelos guardados, `llm:use` (ver `plugins/llm_openai.ts`; sus registros `usage` y
-  `quota` alimentan el pie). Si ofrece
+  `quota` alimentan el pie). Puede haber varios; los servicios `llm:` son del que está en uso, y se elige con `/model <plugin>` o
+  `/model <plugin>/<modelo>`. Con `llm:models` (una línea `<modelo>\t<detalle>` por cada uno) salen en la lista de `/model`.
+  `llm:request` responde la configuración de un curl o `run\n<orden de shell>`; `llm:event` recibe cada línea que escriban. Si hace falta un
+  paso previo (renovar una sesión), se responde con esa petición y, al leer su respuesta, con el registro `again`: el núcleo vuelve a pedirla.
+  En esa orden, `eval "$PRO_AGENT_WORKER" worker:<nombre> '<carga>'` ejecuta un servicio del plugin en otro proceso. Si ofrece
   `llm:secrets`, las variables que devuelva se quitan del entorno de `bash`; cualquier plugin puede añadir otras con `secrets:<nombre>`.
 - Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
   se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con

@@ -65,6 +65,9 @@ export function emptyContext(): void {
   save();
 }
 
+/** Al cambiar de proveedor: lo que se sabía era de otra suscripción. */
+export function clearQuotas(): void { if (quotas.peek().length > 0) quotas.set(noQuotas); }
+
 export function resetUsage(): void { spent.set(nothing); }
 
 // Lo guardado con la sesión ("" si es de una versión anterior).

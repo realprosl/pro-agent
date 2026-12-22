@@ -8,10 +8,11 @@ import { runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
 import { showWindow } from "./panels";
 import { openChoice } from "./choice";
+import { awaitCallback, takeCallback } from "./callback";
 import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
 import { changed } from "./actions";
 import { refreshSystem } from "./system";
-import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, savedModel } from "./registry";
+import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, savedModel, pluginModels } from "./registry";
 
 // Ruta absoluta de lo que se escribe en la entrada (admite "~/").
 function absolute(path: string): string {
@@ -54,8 +55,25 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 //   attach\n<registros>         se adjunta al mensaje que se está escribiendo (attachments.ts)
 //   open\n<nombre>              abre una ventana suya (panels.ts)
 //   choose\n<título>\n<registros>  una lista para elegir; cada opción es otra orden (choice.ts)
+//   callback\n<puerto>\n<ruta>\n<texto>   enseña el texto y espera a que el navegador vuelva a esa ruta de
+//                               127.0.0.1 (para entrar en una cuenta); se le vuelve a llamar con el
+//                               registro callback, lo que traía la dirección (callback.ts)
 //   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
-export function runPlugin(name: string, args: string): void { step(name, record("args", args)); }
+// /models recibe además los modelos que traen otros plugins: registros available ("nombre\ndetalle").
+export function runPlugin(name: string, args: string): void {
+  const extra: string[] = name == "models" ? pluginModels().map((row: string): string => record("available", row.replace("\t", "\n"))) : [];
+  step(name, record("args", args) + extra.join(""));
+}
+
+// La orden que espera al navegador.
+let waitingName: string = "";
+let waitingPayload: string = "";
+
+/** Si el navegador ha vuelto, sigue la orden que lo esperaba. Lo llama main.ts cada poco. */
+export function resumeCallback(): void {
+  const query: string = takeCallback();
+  if (query.length > 0) step(waitingName, waitingPayload + record("callback", query));
+}
 
 function step(name: string, payload: string): void {
   const called = callService("command:" + name, payload);
@@ -76,6 +94,15 @@ function step(name: string, payload: string): void {
   if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
   if (reply.startsWith("choose\n")) { openChoice(reply.substring(7), savedModel()); return; }
   if (reply.startsWith("open\n")) { if (showWindow(reply.substring(5)) == false) addEntry("error", "no hay ninguna ventana " + reply.substring(5)); return; }
+  if (reply.startsWith("callback\n")) {
+    const parts: string[] = reply.split("\n");
+    const waiting = awaitCallback(parseInt(parts[1]), parts[2]);
+    if (waiting.isOk() == false) { addEntry("error", waiting.error()); return; }
+    waitingName = name;
+    waitingPayload = payload;
+    addEntry("command", "command:" + name + " " + parts.slice(3).join("\n"));
+    return;
+  }
   if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }
   if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
   addEntry("error", "respuesta del plugin no reconocida");

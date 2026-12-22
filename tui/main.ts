@@ -15,9 +15,10 @@ import { App } from "./app";
 import { startWeb } from "../web/server";
 import { setWeb } from "./commands";
 import { setProject, useTerminal } from "./ui";
+import { resumeCallback } from "./plugin_commands";
 import { bootPlugins } from "./actions";
 import { syncPanels } from "./panels";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled } from "./registry";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels } from "./registry";
 import { setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
@@ -106,7 +107,7 @@ if (headless && broken.length > 0) printError("pro-agent: " + broken);
 if (listModels) {
   const list = callService("model:list", "");
   if (list.isOk() == false) fail(list.error());
-  print(list.value().replaceAll("\t", "  "));
+  print([list.value(), ...pluginModels()].join("\n").replaceAll("\t", "  "));
   exitProcess(0);
 }
 selectModel("");
@@ -166,6 +167,7 @@ else {
   setInterval(() => {
     const proposal: string = takeProposal();
     if (proposal.length > 0) propose(proposal);
+    resumeCallback();
   }, 50);
   if (web) {
     const url = startWeb(port);
