@@ -9,16 +9,17 @@ export function Eleccion(): View {
   useKey("down", () => { moveChoice(1); });
   useKey("enter", () => { runCommand(takeChoice()); });
   const [columns, height] = useScreenSize();
-  const all: Option[] = options.get();
-  const at: number = position.get();
-  // Si no caben todas, las de alrededor de la elegida.
-  const rows: number = Math.max(3, height - 12);
+  return Box({ width: FILL, focused: true, title: choiceTitle.get(), footer: "↑↓ mueve · enter elige · esc cierra", style: clase("eleccion") },
+    Opciones(options.get(), position.get(), Math.max(3, height - 12), choose));
+}
+
+// Si no caben todas en `rows` filas, las de alrededor de la elegida.
+export function Opciones(all: Option[], at: number, rows: number, press: (at: number, command: string) => void): View {
   const first: number = Math.max(0, Math.min(at - Math.floor(rows / 2), all.length - rows));
   const widest: number = all.reduce((most: number, o: Option): number => Math.max(most, visibleWidth(o.label)), 0);
-  return Box({ width: FILL, focused: true, title: choiceTitle.get(), footer: "↑↓ mueve · enter elige · esc cierra", style: clase("eleccion") },
-    Column({ width: FILL },
-      ...all.slice(first, first + rows).map((o: Option, i: number): View =>
-        Pressable(() => { choose(first + i, o.command); }, Opcion(o, first + i == at, Math.min(widest, 24))))));
+  return Column({ width: FILL },
+    ...all.slice(first, first + rows).map((o: Option, i: number): View =>
+      Pressable(() => { press(first + i, o.command); }, Opcion(o, first + i == at, Math.min(widest, 24)))));
 }
 
 // Puede haber cambiado la lista mientras se pulsaba.

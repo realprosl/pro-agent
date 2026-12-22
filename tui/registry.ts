@@ -7,7 +7,7 @@ import { line } from "../views";
 import { option } from "../common";
 import { pluginsFolder } from "../paths";
 import { clearQuotas } from "./usage";
-import { loadPlugin, unloadPlugin, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
+import { loadPlugin, unloadPlugin, pluginDescribe, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
 interface Plugin { name: string; path: string; handle: number; services: string[]; }
 
@@ -81,6 +81,16 @@ export function panelOption(name: string): string { return option(options, "pane
 
 export function toolNames(): string { return servicesOf("tool:").join(", "); }
 export function commandNames(): string[] { return servicesOf("command:"); }
+
+/** Para qué sirve la orden de un plugin: lo que dice su plugin_info ("command:<nombre>: …"). */
+export function commandDetail(name: string): string {
+  const start: string = "command:" + name + ": ";
+  for (const plugin of plugins) {
+    if (plugin.services.includes("command:" + name) == false) continue;
+    for (const row of pluginDescribe(plugin.handle).split("\n")) { if (row.startsWith(start)) return row.substring(start.length); }
+  }
+  return "";
+}
 
 // Lo que los plugins añaden al prompt del sistema (servicios "prompt:…").
 export function promptSections(): string {

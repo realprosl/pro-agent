@@ -27,6 +27,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+o` | salida completa de las herramientas |
 | `ctrl+b` | enseña u oculta la barra de la derecha |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
+| `/` | enseña las órdenes: `↑`/`↓` la marca, `tab` la completa, `enter` la ejecuta y `esc` cierra la lista (en el navegador también se pulsa, y no hay `tab`) |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |

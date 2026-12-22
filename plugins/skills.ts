@@ -25,7 +25,7 @@ const maxCatalog: number = 16000;
 const maxFile: number = 4194304;
 let cloned: string = "";   // la copia del repositorio mientras se instala
 
-@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill,start:skills\ntool:skill: carga las instrucciones de una skill"; }
+@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill,start:skills\ncommand:skill: instala, enseña y quita skills\ntool:skill: carga las instrucciones de una skill"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   const root: string = realPath(option(options, "tool_root", "."));
