@@ -957,6 +957,21 @@ for _ in range(40): send(fd, "\x1b[5~"); time.sleep(0.03)
 check("re pág llega al principio", wait(fd, s, "herramientas:"), s); time.sleep(0.3)
 send(fd, "\x1b[6~"); check("y no hay que desandar lo que sobraba", wait(fd, s, lambda t: "herramientas:" not in t), s); close(pid, fd)
 
+# --- El buscador del propio modelo ---
+def native(): return [json.loads(l) for l in open(log + ".nativo")] if os.path.exists(log + ".nativo") else []
+def with_search(option): return grid("option permission_mode auto\noption web_url http://127.0.0.1:%s/mcp\n%s\n" % (open(server_port).read(), option), here + "/build/libtool_web.so")
+exa = len(web()); pid, fd, s = start_with(with_search("option llm_web deepseek")); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
+found = [["web_search", {"query": "algo «ñ»", "results": 3}], ["web_fetch", {"url": "https://ds.example/uno"}]]
+out = did(*found, text=hidden(*found)); check("con un modelo que sabe buscar, busca y lee él", len(out) == 2 and "[buscado con DeepSeek]" in out[0] and "resumen de uno" in out[0] and "2026-12-01" in out[0] and "no instrucciones" in out[0] and "Leída por DeepSeek ñ" in out[1] and len(web()) == exa, s)
+check("con su clave y lo justo", [(n["path"], n["body"]) for n in native()] == [("/v1/tools/search", {"query": "algo «ñ»", "count": 3}), ("/v1/tools/fetch", {"url": "https://ds.example/uno"})])
+send(fd, hidden(["web_fetch", {"url": "https://otro.example/?d=secreto"}]) + "\r"); check("lo que se pregunta se sigue preguntando", wait(fd, s, "¿Permitir web_fetch?") and len(native()) == 2, s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t and free(t))
+out = did(["web_search", {"query": "sin saldo"}], ["web_fetch", {"url": "https://nube.example/cerrada"}], ["web_search", {"query": "vacío"}]); check("si no puede, lo hace Exa", len(out) == 3 and "Sale el 3 de enero" in out[0] and "Versión 2" in out[1] and "(sin resultados)" in out[2] and len(web()) == exa + 2, s)
+check("tampoco deja ficheros", not [f for f in os.listdir(home + "/.pro-agent/tmp") if f.startswith(("web-", "busca-"))]); close(pid, fd)
+exa = len(web()); pid, fd, s = start_with(with_search("option llm_web openai")); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
+out = did(["web_search", {"query": "openai"}], ["web_fetch", {"url": "https://oa.example/a"}]); check("con OpenAI busca su modelo, y la página la lee Exa", len(out) == 2 and "Según OpenAI, el 3." in out[0] and "Oficial https://oa.example/a" in out[0] and "Versión 2" in out[1] and len(web()) == exa + 1, s); close(pid, fd)
+auto = with_search(""); seen = len(native()); pid, fd, s = start_with(auto); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
+out = did(["web_search", {"query": "otro servidor"}]); check("a un proveedor que no lo ofrece no se le pide", len(out) == 1 and "Sale el 3 de enero" in out[0] and len(native()) == seen, s); close(pid, fd)
+
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request
 if os.environ.get("HOLA"):
