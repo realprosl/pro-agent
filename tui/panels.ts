@@ -137,7 +137,7 @@ const named: string[][] = [["up", "A"], ["down", "B"], ["right", "C"], ["left", 
 const numbered: string[][] = [["insert", "2"], ["delete", "3"], ["pageup", "5"], ["pagedown", "6"]];
 
 // La tecla como la manda un terminal, que es lo que entiende el easy-tui del plugin.
-function rawKey(key: Key): string {
+export function rawKey(key: Key): string {
   const esc: string = String.fromCharCode(27);
   const alt: string = key.alt ? esc : "";
   if (key.name == "paste") return esc + "[200~" + cleanBuffer(key.ch).replaceAll(esc, "") + esc + "[201~";

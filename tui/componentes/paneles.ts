@@ -4,7 +4,7 @@ import { phase } from "../agent";
 import { perform } from "../actions";
 import { clase, enWeb } from "../estilos";
 import { Transcript } from "../../common";
-import { Html, Piezas, readPieces } from "./piezas";
+import { Html, Piezas, readPieces } from "./pieza";
 import { hasTerminal } from "../ui";
 import { Panel, panels, layoutPanels, windowPanels, closeWindow, typeInWindow, pressInWindow, windowHtml } from "../panels";
 import { barWidth, subagents, useMainWidth } from "../subagents";

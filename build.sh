@@ -13,7 +13,9 @@ whatsapp="$(sed -n 's/.*"whatsapp": "\([^"]*\)".*/\1/p' estatic.config.json | he
 files=("$@"); [ ${#files[@]} -gt 0 ] || files=(plugins/*.ts)
 for src in "${files[@]}"; do
   name="$(basename "${src%.ts}")"
-  etsc build "$src" --shared --alias easy-ui "$easy" --alias easy-tui "$easy" --alias whatsapp "$whatsapp" --binary "build/lib$name.$ext" --no-progress >/dev/null
+  # Los que se redibujan con cada trozo de respuesta o con cada tecla, optimizados: tardan más en compilar.
+  case "$name" in conversation|prompt|agents) speed=--release ;; *) speed= ;; esac
+  etsc build "$src" --shared $speed --alias easy-ui "$easy" --alias easy-tui "$easy" --alias whatsapp "$whatsapp" --binary "build/lib$name.$ext" --no-progress >/dev/null
   echo "plugin: build/lib$name.$ext"
 done
 # El proceso que habla con WhatsApp va aparte, junto a pro-agent.

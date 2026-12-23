@@ -2,9 +2,9 @@
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
 //   pro-agent --web [--port n]                        en el navegador, sin terminal
+//   … | pro-agent | …                               sin conversación ni entrada (ver line_mode.ts)
 //   pro-agent -p "petición" [--json] [--progress]     responde y sale (ver headless.ts)
 import { mount, setTheme, darkTheme, Theme, Color } from "easy-ui/tui";
-import { line } from "../views";
 import { parseInt } from "estatic:number";
 import { argument, argumentCount, exitProcess } from "estatic:process";
 import process from "estatic:process";
@@ -13,22 +13,24 @@ import { readFileSync, existsSync } from "estatic:fs";
 import terminal from "estatic:terminal";
 import { App } from "./app";
 import { startWeb } from "../web/server";
-import { setWeb } from "./commands";
+import { closeOrphans, fact } from "./pieces";
+import { startLines as readLines, tickLines } from "./line_mode";
+import { restart } from "./restart";
 import { setProject, useTerminal } from "./ui";
-import { resumeCallback } from "./plugin_commands";
+import { resumeCallback, setWeb } from "./plugin_commands";
 import { bootPlugins, doTurns } from "./actions";
 import { syncPanels } from "./panels";
 import { refreshButtons } from "./buttons";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin } from "./registry";
-import { setUnattended, takeProposal } from "./agent";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels } from "./registry";
+import { phase, setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
 import { runHeadless } from "./headless";
-import { openSessions, stopSaving, newSession, resumeSession, resumedUsage, addEntry } from "./state";
+import { openSessions, sessionPath, stopSaving, newSession, resumeSession, resumedUsage, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
 import { restoreUsage, tickMinute } from "./usage";
-import { checkDeadline } from "./proc";
+import { checkDeadline, shareGroup } from "./proc";
 import { tickTask } from "./task";
 
 function fail(message: string): void {
@@ -54,6 +56,7 @@ let rules: string = "";
 let worker: string[] = [];
 let web: boolean = false;
 let port: number = 0;
+let webOpen: boolean = false;
 let listPlugins: boolean = false;
 let switched: string[] = [];
 const usage: string = `uso: pro-agent [opciones]
@@ -150,8 +153,12 @@ if (hasModel() == false) {
 }
 if (headless && modelProblem.length > 0) fail(modelProblem);
 if (yes) { allowAll(); setUnattended(); }
-if (headless == false && web == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o --web, o -p \"petición\")");
-setSelf(shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0)), absolute);
+// Sin nada que enseñe la conversación ni donde escribir, se habla por la entrada y la salida.
+function hasScreen(): boolean { return hasService("view:message") || hasService("view:input"); }
+const lines: boolean = headless == false && web == false && hasScreen() == false;
+if (headless == false && web == false && lines == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o --web, o -p \"petición\")");
+const program: string = shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0));
+setSelf(program, absolute);
 cleanOutputs();
 
 const cwd: string = shell("pwd -P", "");
@@ -170,8 +177,9 @@ if (resume && resumeSession(system)) {
 }
 else newSession(system);
 // El inicio: qué se puede hacer desde aquí.
-const start: string[] = [`herramientas: ${toolNames()}`, ...startLines(), `órdenes: /help /new /compact /model /plugin /web ${commandNames().map((c: string): string => "/" + c).join(" ")}`, "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
-addEntry("view", line("title", "pro-agent") + start.map((text: string): string => line("dim", text)).join(""));
+const start: string = pluginViewOf("view:start", "terminal", toolNames().split(", ").map((name: string): string => fact("tool", name)).join("")
+  + startLines().map((text: string): string => fact("start", text)).join("") + commandNames().map((name: string): string => fact("command", name)).join(""));
+if (start.length > 0) addEntry("view", start);
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
 
@@ -193,14 +201,21 @@ else {
     if (proposal.length > 0) propose(proposal);
     resumeCallback();
     doTurns();
+    if (lines) tickLines(); else closeOrphans();
+    // Se ha quitado lo último que se veía, o se ha vuelto a poner.
+    if (web == false && phase.peek() == "idle" && lines == hasScreen() && webOpen == false && (lines == false || terminal.isTTY())) restart(program, sessionPath().length > 0, chosenModels());
   }, 50);
   if (web) {
     const url = startWeb(port);
     if (url.isOk() == false) fail(url.error());
     print("pro-agent está en " + url.value() + "\nctrl+c lo cierra. Quien tenga esa dirección puede ejecutar órdenes en este equipo.");
+  } else if (lines) {
+    shareGroup();
+    readLines();
+    setWeb((): Result<string, string> => { webOpen = true; return startWeb(port); });
   } else {
     useTerminal();
-    setWeb((): Result<string, string> => startWeb(port));
+    setWeb((): Result<string, string> => { webOpen = true; return startWeb(port); });
     mount(App);
   }
 }

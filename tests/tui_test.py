@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "complete", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "commands", "welcome", "conversation", "prompt", "complete", "ask", "choose", "status", "usage", "agents", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -796,7 +796,7 @@ if os.environ.get("HOLA"):
     send(fd, "\x1b[B"); check("y las teclas siguen", wait(fd, s, "=> /models"), s); send(fd, "\x7f" * 4)
     send(fd, "@doc"); check("también para lo de los demás plugins", wait(fd, s, "=> docs/"), s); send(fd, "\x7f" * 4)
     send(fd, "/plugin unload otra-vista\r"); wait(fd, s, "otra-vista: descargado"); send(fd, "/mod"); check("al quitarla vuelve la de antes", wait(fd, s, "› /model ") and "tab completa" in s.text(), s); send(fd, "\x7f" * 4)
-send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "/tools" not in t.split("╭")[-2]), s)
+send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "las herramientas que" not in t), s)
 send(fd, "ls\r"); check("y las órdenes siguen", wait(fd, s, "herramientas: read"), s)
 send(fd, "mira @doc"); check("tampoco para lo de los demás plugins", wait(fd, s, lambda t: "mira @doc" in last(t) and "› docs/" not in t and "carpeta" not in t.split("╭")[-2][-200:]), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models"); shutil.rmtree(home + "/.pro-agent/skills"); shutil.rmtree(work + "/docs"); os.remove(work + "/.oculto")
@@ -809,14 +809,14 @@ def start_with(path):
     old, conf = conf, path
     try: return start()
     finally: conf = old
-def cli(*args): return subprocess.run([here + "/build/pro-agent", "--config", gestor, *args], cwd=work, env=dict(os.environ, HOME=home, DEEPSEEK_API_KEY="x"), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+def cli(*args): return subprocess.run([here + "/build/pro-agent", "--config", os.path.join(home, "gestor.conf"), *args], cwd=work, env=dict(os.environ, HOME=home, DEEPSEEK_API_KEY="x"), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
 off = home + "/.pro-agent/plugins.off"
 pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
 foot = lambda t: t.split("╰")[-1]
 check("el botón está al pie", wait(fd, s, lambda t: "plugins" in foot(t)), s)
 send(fd, "\t"); check("se llega con el tabulador", wait(fd, s, lambda t: "▐ plugins ▌" in foot(t)), s)
 send(fd, "\r"); check("y al pulsarlo sale la ventana con los plugins", wait(fd, s, "puestos ·") and "[✓] complete" in s.text() and "esc cierra" in s.text(), s)
-send(fd, "\x1b[B"); wait(fd, s, "› [✓] complete"); send(fd, " "); check("espacio quita el marcado", wait(fd, s, "[ ] complete"), s)
+send(fd, "\x1b[B" * 5); wait(fd, s, "› [✓] complete"); send(fd, " "); check("espacio quita el marcado", wait(fd, s, "[ ] complete"), s)
 send(fd, "\x1b"); check("esc la cierra", wait(fd, s, lambda t: "puestos ·" not in t and "complete: quitado" in t), s)
 send(fd, "\x1b[Z"); send(fd, "/mod"); check("y al escribir ya no sale nada", wait(fd, s, lambda t: "/mod" in t.split("╭")[-1] and "modelos guardados" not in t), s); send(fd, "\x7f" * 4)
 send(fd, "\x10"); check("ctrl+p también la abre", wait(fd, s, "[ ] complete"), s)
@@ -834,6 +834,39 @@ r = cli("--on", "manager"); q = cli("--on", "llm-openai"); check("desde fuera se
 cli("--off", "permissions"); pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
 send(fd, "crea\r"); check("sin el plugin de permisos se sigue preguntando", wait(fd, s, "¿Permitir write?") and "plugins" not in foot(s.text()), s); close(pid, fd); cli("--on", "permissions")
 r = cli("--on", "nada"); check("y si no existe lo dice", r.returncode == 1 and "nada" in r.stderr)
+
+# --- Cada parte de la pantalla es de un plugin ---
+def without(*names):
+    """Un pro-agent sin esos plugins."""
+    path = os.path.join(home, "sin.conf")
+    with open(path, "w") as f: f.write("".join(l for l in open(conf) if not any(l.strip().endswith("/lib%s.so" % n) for n in names)))
+    return path
+def lines_mode(text, *args, **more):
+    return subprocess.run([here + "/build/pro-agent", "--config", without("conversation", "prompt"), *args], input=text, cwd=work, env=dict(os.environ, HOME=home, DEEPSEEK_API_KEY="test-key", **more), capture_output=True, text=True, timeout=60)
+pid, fd, s = start_with(without("prompt")); check("sin entrada, la conversación sigue y no hay donde escribir", wait(fd, s, "herramientas:") and "╭" not in s.text(), s); send(fd, "hola\r"); time.sleep(0.5)
+check("ni funciona", wait(fd, s, "↑0 ↓0") and "hola" not in s.text(), s); close(pid, fd)
+pid, fd, s = start_with(without("conversation")); wait(fd, s, "escribe una petición"); send(fd, "hola\r"); check("sin conversación se puede escribir, pero no se ve", wait(fd, s, "↑11") and "eco" not in s.text() and "herramientas" not in s.text(), s); close(pid, fd)
+pid, fd, s = start_with(without("ask")); wait(fd, s, "herramientas:"); shutil.rmtree(work + "/sub", ignore_errors=True); send(fd, "crea\r")
+check("sin quien pregunte no se permite", wait(fd, s, "falta un plugin que pregunte (view:ask)") and "¿Permitir" not in s.text() and not os.path.exists(work + "/sub/hola.py"), s); close(pid, fd)
+pid, fd, s = start_with(without("choose")); wait(fd, s, "herramientas:"); send(fd, "/models add uno model=fake-1\r"); wait(fd, s, "uno"); send(fd, "/models\r"); check("sin listas no se queda esperando", wait(fd, s, "falta un plugin que enseñe las listas") and wait(fd, s, "escribe una petición"), s); send(fd, "/models remove uno\r"); time.sleep(0.5); close(pid, fd)
+pid, fd, s = start_with(without("status", "usage", "welcome", "commands")); check("sin estado, pie ni bienvenida no sale nada en su sitio", wait(fd, s, "escribe una petición") and "herramientas" not in s.text() and "↑0" not in s.text(), s)
+send(fd, "/help\r"); check("ni hay órdenes", wait(fd, s, "orden desconocida: /help"), s); close(pid, fd)
+
+# --- Sin conversación ni entrada: por la entrada y la salida ---
+r = lines_mode("hola\notra\n"); check("cada línea es un mensaje, y la salida son las respuestas", r.returncode == 0 and r.stdout == "eco: hola\neco: otra\n")
+r = lines_mode("sin salto"); check("la última puede no acabar en salto", r.stdout == "eco: sin salto\n")
+r = lines_mode("/tools\n/plugin\n/nada\n"); check("también las órdenes", "herramientas: read" in r.stderr and "llm-openai" in r.stdout and "orden desconocida: /nada" in r.stderr and r.returncode == 1)
+shutil.rmtree(work + "/sub", ignore_errors=True)
+r = lines_mode("crea\n"); check("sin nadie delante no se permite", "nadie puede autorizarlo" in r.stderr and not os.path.exists(work + "/sub/hola.py") and "Permitir" not in r.stderr)
+pid, fd, s = start_with(without("conversation", "prompt")); wait(fd, s, "› "); send(fd, "crea\r"); check("en un terminal se pregunta", wait(fd, s, "¿Permitir write? (y: sí, n: no"), s)
+send(fd, "n\r"); check("y se contesta escribiendo", wait(fd, s, "no ha permitido") and not os.path.exists(work + "/sub/hola.py"), s); close(pid, fd)
+full = os.path.join(home, "gestor.conf")
+with open(full, "w") as f: f.write(open(conf).read())
+pid, fd, s = start_with(full); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola"); time.sleep(1.0)
+send(fd, "/plugin off conversation\r"); wait(fd, s, "↑11"); s = Screen(); send(fd, "/plugin off prompt\r"); wait(fd, s, lambda t: t.strip().endswith("›"))
+send(fd, "sigue\r"); check("al quitar las dos se pasa a línea de órdenes, con la misma sesión", wait(fd, s, "eco: sigue") and "╭" not in s.text() and "hola" in open(log).read().splitlines()[-1], s)
+send(fd, "/plugin on prompt\r"); check("y al poner una, vuelve la pantalla", wait(fd, s, "escribe una petición"), s)
+send(fd, "/plugin on conversation\r"); check("con lo hablado", wait(fd, s, "eco: sigue"), s); close(pid, fd)
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

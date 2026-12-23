@@ -56,9 +56,9 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
   se las deja), pero eso evita descuidos, no un ataque: sigue pudiendo leer otros procesos tuyos.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
-Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
+Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -69,7 +69,7 @@ pro-agent --web                  # en vez del terminal; --port 5000 para elegir 
 ```
 
 Desde el terminal, `/web` abre la misma sesión en el navegador y el terminal sigue
-funcionando: lo que pasa en uno se ve en el otro. Los componentes son los mismos (`tui/componentes/`);
+funcionando: lo que pasa en uno se ve en el otro. Lo dibujan los mismos plugins;
 la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
 
 - Los permisos se contestan con botones o con las mismas teclas. Cada respuesta va con su
@@ -178,7 +178,7 @@ vuelve la conclusión. Puede leer y buscar, no cambiar nada.
 ### Barra de agentes
 
 Al encargar algo aparece una barra a la derecha con un componente por agente, uno debajo de otro, que cuenta en vivo lo
-que hace (`tui/componentes/subagentes.ts`). El que trabaja ocupa el sitio libre y los terminados se encogen; si no
+que hace (`plugins/agents.ts`). El que trabaja ocupa el sitio libre y los terminados se encogen; si no
 caben, se quitan los más antiguos. `ctrl+b` la oculta, y `/clear` y `/new` la vacían. Con menos de 80 columnas no hay barra
 y el que trabaja se ve encima del recuadro de escribir. Los agentes van de uno en uno, no a la vez.
 
@@ -192,7 +192,7 @@ y el que trabaja se ve encima del recuadro de escribir. Los agentes van de uno e
 
 ## Lo que se gasta
 
-Al pie, en una fila, hay dos componentes (`tui/componentes/uso.ts`):
+Al pie, en una fila, está lo que pone el plugin `usage` (`plugins/usage.ts`):
 
 - **Tokens**: enviados (↑) y recibidos (↓) en la sesión, y lo que ocupa el contexto (`ctx`).
   Se recupera con `--continue`. Una respuesta cancelada con `esc` no suma: el proveedor no llega a decir cuánto fue.
@@ -332,6 +332,22 @@ Quitar un plugin quita lo que hace **y** lo que enseña; el núcleo no pone nada
 escribir `/`, y sin un plugin de modelo pone «sin modelo» y no hay con quién hablar. Con `permissions` quitado se pierden sus
 reglas, pero se sigue preguntando antes de escribir o ejecutar.
 
+La pantalla entera es así: `conversation`, `prompt` (la entrada), `ask` (los permisos), `choose` (las listas), `status`, `usage` (tokens y
+suscripción), `agents`, `welcome` y `commands` (`/help`, `/new`…). Sin `ask` no hay quien pregunte, así que lo que necesita permiso **no se hace**.
+
+### Por la entrada y la salida
+
+Sin `conversation` ni `prompt` no hay pantalla: pro-agent es una orden normal. Cada línea que lee es un mensaje (o una orden, si empieza por `/`),
+las respuestas salen por la salida estándar, y las herramientas, los avisos y las preguntas, por la de errores:
+
+```bash
+echo "resume el README" | pro-agent > resumen.md
+```
+
+Con un terminal delante, los permisos se contestan escribiendo; con una tubería nadie puede autorizar y se deniegan (`--allow` y `--yes` siguen
+valiendo). Al quitar la última de las dos, o volver a poner una, pro-agent cambia de un modo a otro y sigue la misma sesión
+(con `--no-session` empieza otra). Para una sola petición sin quitar nada, `-p`.
+
 La ventana es también un plugin, `manager` (`plugins/manager.ts`). Si la quitas, o te quedas sin algo que necesitas:
 
 ```
@@ -385,8 +401,8 @@ con `@dlexport`:
 - `plugin_schema()` (herramientas): su definición JSON (`name`, `description`, `parameters`).
 - `plugin_call(servicio, carga)`: la lógica, obligatoria. Atiende un servicio; los errores van en el `Result`.
 - `plugin_view(superficie, servicio, carga)` (opcional): la vista. Para `terminal` devuelve registros de
-  `views.ts` (`title`, `command`, `add`, `del`, `plain`, `dim`) y el núcleo los pinta. `html` está reservada
-  para un trozo de HTML: todavía no hay ninguna superficie que la pida. Con `""`, o sin vista, se enseña
+  `views.ts` (`title`, `command`, `add`, `del`, `plain`, `dim`) y el plugin de la conversación los pinta. Las partes de la pantalla
+  (`view:…`) devuelven lo ya dibujado, también en `html` (ver [`docs/plugins.md`](docs/plugins.md)). Con `""`, o sin vista, se enseña
   el texto tal cual.
 
 `./build.sh` compila todos; cada línea `plugin` del `.conf` carga uno. Con el agente en marcha:

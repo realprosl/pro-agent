@@ -18,18 +18,6 @@ import { commandDetail, commandNames, completions, hasCompletionView, pluginMode
 
 export interface Suggestion { label: string; text: string; detail: string; run: boolean; }
 
-const own: string[][] = [
-  ["/help", "órdenes y teclas"],
-  ["/new", "empieza otra conversación"],
-  ["/compact", "resume lo hablado para dejar sitio"],
-  ["/model", "elige el modelo"],
-  ["/tools", "las herramientas que tiene el agente"],
-  ["/plugin", "instala, actualiza y quita plugins"],
-  ["/web", "ábrelo en el navegador"],
-  ["/clear", "limpia la pantalla"],
-  ["/quit", "sale"],
-];
-
 const nothing: Suggestion[] = [];
 
 // Lo escrito cuando se cerró la lista (esc, o algo sacado del historial): no se vuelve a abrir
@@ -46,14 +34,13 @@ let question: number = 0;
 let answer: Suggestion[] = [];
 
 function ask(typed: string): Suggestion[] {
-  if (typed == askedText && askedVersion == pluginsVersion()) return answer;
+  if (typed == askedText && askedVersion == pluginsVersion.peek()) return answer;
   askedText = typed;
-  askedVersion = pluginsVersion();
+  askedVersion = pluginsVersion.peek();
   question = question + 1;
   let payload: string = record("text", typed);
   if (typed.startsWith("/")) {
-    payload = payload + own.map((row: string[]): string => record("command", row[0] + "\n" + row[1])).join("")
-      + commandNames().map((name: string): string => record("command", "/" + name + "\n" + commandDetail(name))).join("");
+    payload = payload + commandNames().map((name: string): string => record("command", "/" + name + "\n" + commandDetail(name))).join("");
   }
   if (typed.startsWith("/model")) payload = payload + pluginModels().map((row: string): string => record("model", row.replace("\t", "\n"))).join("") + record("current", savedModel());
   const found: Suggestion[] = [];

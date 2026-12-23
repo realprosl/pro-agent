@@ -1,10 +1,8 @@
-// Pinta la vista "terminal" de un plugin: él dice qué es cada línea y aquí se le
-// da color. Si no tiene vista, se enseña el texto tal cual.
+// Los registros de views.ts, con los que un plugin cuenta qué es cada línea: aquí se les da color.
 import { View, theme, Column, Row, Text, Empty } from "easy-ui/ui";
-import { parseTranscript } from "../../common";
-import { pluginViewOf } from "../registry";
-import { plain } from "../wrap";
-import { clase } from "../estilos";
+import { parseTranscript } from "../common";
+import { plain } from "../tui/wrap";
+import { clase } from "./estilos";
 
 // `value` ajustado al sitio, con `first` delante de la primera línea y el mismo
 // margen en las siguientes.
@@ -41,13 +39,5 @@ export function Registros(records: string): View {
   return Column({}, ...parsed.value().roles.map((kind: string, i: number): View => Trozo(kind, values[i])));
 }
 
-// `text` es lo que se ve si el plugin no tiene vista para esto.
-export function Vista(service: string, payload: string, text: string): View {
-  const records: string = pluginViewOf(service, "terminal", payload);
-  return records.length == 0 ? Titulo(text) : Registros(records);
-}
-
-// Una llamada a una herramienta.
-export function Llamada(name: string, args: string): View {
-  return Vista(`tool:${name}`, args, `${name} ${args}`);
-}
+// Una llamada o la respuesta de una orden: lo que pinta su plugin (`records`) o, si no tiene vista, `text`.
+export function Vista(records: string, text: string): View { return records.length == 0 ? Titulo(text) : Registros(records); }

@@ -1,18 +1,20 @@
-// Órdenes "/" que tratan con plugins: /plugin, del núcleo, y las que ofrecen ellos
+// Órdenes "/" que tratan con plugins: lo que hace /plugin y las que ofrecen ellos
 // (servicios "command:<nombre>").
 import { spawnSync } from "estatic:child_process";
 import { parseInt } from "estatic:number";
-import { record } from "../common";
-import { addEntry } from "./state";
-import { runTask, submit } from "./agent";
+import { exit } from "easy-ui/ui";
+import { parseTranscript, record } from "../common";
+import { addEntry, clearScreen } from "./state";
+import { clearSubagents } from "./subagents";
+import { compact, phase, reset, runTask, submit } from "./agent";
 import { takeRecords } from "./attachments";
 import { showWindow } from "./panels";
 import { openChoice } from "./choice";
 import { awaitCallback, takeCallback } from "./callback";
 import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
-import { changed, turn } from "./actions";
+import { changed, perform, turn } from "./actions";
 import { refreshSystem } from "./system";
-import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, savedModel, pluginModels } from "./registry";
+import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, savedModel, pluginModels, commandNames, toolNames } from "./registry";
 
 // Ruta absoluta de lo que se escribe en la entrada (admite "~/").
 function absolute(path: string): string {
@@ -53,6 +55,7 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 // El plugin responde:
 //   done\n<texto>               se enseña (con su vista, si la tiene)
 //   send\n<mensaje>             se envía al modelo como si lo escribiera el usuario
+//   do\n<registros>             cosas del núcleo: otra conversación, compactar… (abajo)
 //   attach\n<registros>         se adjunta al mensaje que se está escribiendo (attachments.ts)
 //   open\n<nombre>              abre una ventana suya (panels.ts)
 //   choose\n<título>\n<registros>  una lista para elegir; cada opción es otra orden (choice.ts)
@@ -61,9 +64,17 @@ export function hasCommand(name: string): boolean { return hasService("command:"
 //                               registro callback, lo que traía la dirección (callback.ts)
 //   exec\n<segundos>\n<orden>   se ejecuta sin bloquear y se le vuelve a llamar con result
 // /models recibe además los modelos que traen otros plugins: registros available ("nombre\ndetalle").
+function availableModels(): string { return pluginModels().map((row: string): string => record("available", row.replace("\t", "\n"))).join(""); }
+// /model sin nombre acaba en la lista de /models.
+let toModels: boolean = false;
+
 export function runPlugin(name: string, args: string): void {
-  const extra: string[] = name == "models" ? pluginModels().map((row: string): string => record("available", row.replace("\t", "\n"))) : [];
-  step(name, record("args", args) + extra.join(""));
+  const extra: string = name == "models" ? availableModels() : "";
+  // Y las que cuentan lo que hay, lo que hay.
+  const known: string = name != "help" && name != "tools" ? "" : commandNames().map((c: string): string => record("command", c)).join("") + toolNames().split(", ").map((t: string): string => record("tool", t)).join("");
+  toModels = false;
+  step(name, record("args", args) + extra + known);
+  if (toModels) step("models", record("args", "") + availableModels());
 }
 
 // La orden que espera al navegador.
@@ -91,6 +102,7 @@ function step(name: string, payload: string): void {
     });
     return;
   }
+  if (reply.startsWith("do\n")) { runOrders(reply.substring(3)); return; }
   refreshSystem();
   if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
   if (reply.startsWith("choose\n")) { openChoice(reply.substring(7), savedModel()); return; }
@@ -107,4 +119,48 @@ function step(name: string, payload: string): void {
   if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }
   if (reply.startsWith("done\n")) { addEntry("command", "command:" + name + " " + reply.substring(5)); return; }
   addEntry("error", "respuesta del plugin no reconocida");
+}
+
+// --- Las que hace el núcleo ---
+//
+// Lo que puede pedir una orden de un plugin respondiendo "do\n<registros>" (ver plugins/commands.ts):
+//
+//   new / clear / quit / web        compact   qué conservar        model    cuál ("" para elegir)
+//   plugin   lo que sigue a /plugin
+//
+// y los registros de actions.ts.
+
+// Abre la versión web y devuelve su dirección. La pone main.ts.
+let openWeb: () => Result<string, string> = (): Result<string, string> => err<string>("no hay versión web");
+export function setWeb(open: () => Result<string, string>): void { openWeb = open; }
+
+function web(): void {
+  const open = openWeb;
+  const url = open();
+  addEntry(url.isOk() ? "info" : "error", url.isOk() ? `ábrelo en el navegador: ${url.value()}` : url.error());
+}
+
+function model(name: string): void {
+  // Sin nombre, a elegir.
+  if (name.length == 0 && phase.peek() == "idle" && hasCommand("models")) { toModels = true; return; }
+  const chosen = selectModel(name);
+  addEntry(chosen.isOk() ? "info" : "error", chosen.isOk() ? `modelo: ${chosen.value()}` : chosen.error());
+}
+
+export function runOrders(records: string): void {
+  const parsed = parseTranscript(records);
+  if (parsed.isOk() == false) { addEntry("error", "respuesta del plugin no reconocida"); return; }
+  const values: string[] = parsed.value().contents;
+  const kinds: string[] = parsed.value().roles;
+  for (let i = 0; i < kinds.length; i++) {
+    const kind: string = kinds[i];
+    if (kind == "quit") exit();
+    else if (kind == "web") web();
+    else if (kind == "model") model(values[i]);
+    else if (kind == "new") reset();
+    else if (kind == "clear") { clearScreen(); clearSubagents(); }
+    else if (kind == "compact") compact(values[i]);
+    else if (kind == "plugin") pluginCommand(values[i]);
+    else perform(record(kind, values[i]));
+  }
 }

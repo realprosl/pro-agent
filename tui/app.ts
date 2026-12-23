@@ -1,15 +1,15 @@
 // El componente raíz: reparte la pantalla y sus atajos generales.
-import { View, component, keepAlive, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
-import { Marco } from "./componentes/dibujo";
+import { View, component, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
+import { Marco } from "./componentes/marco";
 import { Conversacion } from "./componentes/conversacion";
-import { Permiso } from "./componentes/permiso";
-import { Eleccion } from "./componentes/eleccion";
+import { Pieza, nothing } from "./componentes/pieza";
 import { Entrada } from "./componentes/entrada";
 import { Paneles, Reparto, Ventana } from "./componentes/paneles";
-import { BarraLateral, SubagenteEstrecho } from "./componentes/subagentes";
+import { BarraLateral, AgenteEstrecho } from "./componentes/barra";
 import { Estado, Pie } from "./componentes/estado";
 import { abort, phase, question } from "./agent";
 import { runCommand } from "./commands";
+import { askData, choiceData, count } from "./pieces";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
@@ -48,7 +48,7 @@ export function App(): View {
         Column({ width: width },
           component("reparto", Reparto),
           component("paneles", () => Paneles("bottom")),
-          component("encargo", SubagenteEstrecho),
+          component("encargo", AgenteEstrecho),
           component("estado", Estado),
           component("abajo", Abajo),
           component("pie", Pie))),
@@ -56,9 +56,12 @@ export function App(): View {
     component("ventana", Ventana));
 }
 
-// La pregunta de permiso (cada una, un componente nuevo), una lista para elegir o el recuadro para escribir. La entrada usa keepAlive
-// para conservar el historial mientras se pregunta.
+// Lo que va en el sitio de la entrada: la pregunta de permiso (cada una, un componente nuevo), una lista
+// para elegir o la entrada.
 export function Abajo(): View {
-  if (options.get().length > 0 && phase.get() != "confirm") return component("eleccion", Eleccion);
-  return phase.get() == "confirm" ? component(`permiso${question.get()}`, Permiso) : keepAlive("entrada", Entrada);
+  const [columns, height] = useScreenSize();
+  const width: number = useMainWidth();
+  if (phase.get() == "confirm") return component(`permiso${question.get()}`, () => Pieza("view:ask", width, askData() + count("height", height), nothing));
+  if (options.get().length > 0) return component("eleccion", () => Pieza("view:choice", width, choiceData() + count("height", height), nothing));
+  return component("entrada", Entrada);
 }

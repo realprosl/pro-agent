@@ -73,9 +73,10 @@ function summary(): string {
 
 // --- Y en el navegador ---
 
+// Con div y no label: un label repite el clic en su casilla, y contaría dos veces.
 function html(): string {
   return entries.peek().map((one: Entry, i: number): string => record("item", numberToString(i)
-    + "\n<label class=\"plugin" + (i == marked.peek() ? " elegida" : "") + "\"><input type=\"checkbox\" tabindex=\"-1\" style=\"pointer-events:none\"" + (one.on ? " checked" : "") + "><b>" + escapeHtml(one.name) + "</b><span>" + escapeHtml(one.detail) + "</span></label>")).join("")
+    + "\n<div class=\"plugin" + (i == marked.peek() ? " elegida" : "") + "\"><input type=\"checkbox\" tabindex=\"-1\" style=\"pointer-events:none\"" + (one.on ? " checked" : "") + "><b>" + escapeHtml(one.name) + "</b><span>" + escapeHtml(one.detail) + "</span></div>")).join("")
     + record("line", "<small>" + escapeHtml(summary()) + "</small>");
 }
 

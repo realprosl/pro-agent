@@ -1,7 +1,7 @@
 // Lo que se puede poner según lo que se escribe, encima de la entrada.
 import { View, component, signal, useEffect, useFocus, useScreenSize, Key, FILL, Column, Empty } from "easy-ui/ui";
 import { Transcript, record } from "../../common";
-import { Html, Piezas, Pintado, readPieces } from "./piezas";
+import { Html, Piezas, Pintado, readPieces } from "./pieza";
 import { completionView } from "../registry";
 import { useMainWidth } from "../subagents";
 import { Suggestion, acceptAt, complete, markedAt, suggestions } from "../completion";
