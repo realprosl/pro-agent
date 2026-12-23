@@ -50,7 +50,7 @@ function hint(tab: string): string {
 function Lista(): View {
   const all: Item[] = listItems.get();
   const from: number = first();
-  const widest: number = Math.min(24, all.reduce((most: number, one: Item): number => Math.max(most, visibleWidth(one.label)), 0));
+  const widest: number = Math.min(Math.max(24, Math.floor(panelWidth.get() / 2)), all.reduce((most: number, one: Item): number => Math.max(most, visibleWidth(one.label)), 0));
   return Column({ width: panelWidth.get() },
     ...all.slice(from, from + room()).map((one: Item, i: number): View => Opcion(one, from + i == listMarked.get(), widest)),
     Text("  " + hint("tab completa · "), { color: Color.SLATE_500 }));

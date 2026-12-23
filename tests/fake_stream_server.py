@@ -42,6 +42,14 @@ seen = {}   # cuántas veces ha llegado cada petición de las que fallan
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
 
+    def do_GET(self):   # la lista de modelos: /models con clave, /muchos/models sin ella
+        open(LOG + ".lista", "a").write(json.dumps({"path": self.path, "key": self.headers.get("Authorization")}) + "\n")
+        if self.path == "/muchos/models": status, body = 200, [{"id": "casa%d/modelo-%d-con-nombre-largo" % (i % 3, i)} for i in range(60)]
+        elif self.path != "/models": status, body = 404, {}
+        elif self.headers.get("Authorization") != "Bearer test-key": status, body = 401, {"error": {"message": "bad key"}}
+        else: status, body = 200, {"object": "list", "data": [{"id": "fake-viejo", "created": 1}, {"id": "fake-nuevo", "created": 9, "context_length": 200000}, {"id": "text-embedding-3", "created": 10}, {"id": "malo key=X\ndefault malo"}]}
+        self.send_response(status); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/v1/tools/asr":   # voz a texto: guarda lo que llega junto al registro

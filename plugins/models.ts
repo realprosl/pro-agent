@@ -1,20 +1,24 @@
 // Modelos guardados: cada uno con su proveedor, la variable de su clave y su contexto. Se
-// eligen con /model, con --model o con las flechas (/models). Servicios:
+// eligen con /model, con --model o con las flechas (/models). Con /models from se eligen de la lista
+// que da el proveedor, y se guardan solos. Servicios:
 //
 //   model:find       un nombre -> sus ajustes para llm:use ("clave=valor", uno por línea);
 //                    "" si no está guardado, o un error si le falta la clave
 //   model:default    "" -> con cuál se empieza ("" con el de la configuración)
 //   model:list       "" -> la lista, para --models
 //   secrets:models   "" -> las variables con claves, que bash no debe ver
-//   command:models   /models: elegir, añadir, quitar
-//   complete:models  los nombres detrás de /model y de /models default|remove
+//   command:models   /models: elegir, buscar en un proveedor, añadir, quitar
+//   complete:models  los nombres detrás de /model y de /models default|remove, y los proveedores y sus modelos detrás de from
 //
 // Se guardan en ~/.pro-agent/models, uno por línea, como se escriben en /models add. Nunca
 // llevan la clave, solo el nombre de la variable de entorno donde está.
 import process from "estatic:process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "estatic:fs";
 import { option, record, parseTranscript } from "../common";
+import { parseInt } from "estatic:number";
 import { line } from "../views";
+import { Answer, get, received } from "../search/http";
+import { Offer, Provider, hostOf, matching, providers, readOffers, sameUrl, sizeOf } from "../models/catalog";
 
 interface Saved { name: string; model: string; url: string; key: string; context: string; thinking: string; }
 
@@ -26,6 +30,8 @@ let saved: Saved[] = [];
 let preferred: string = "";
 let baseModel: string = "";
 let fromEnv: boolean = false;
+// El proveedor de la configuración (key "" si no lleva clave).
+let baseProvider: Provider = { name: "", url: "", key: "" };
 
 function folder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent"; }
 function file(): string { return folder() + "/models"; }
@@ -74,6 +80,9 @@ function settings(m: Saved): string[] {
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   fromEnv = (process.env["OPENAI_BASE_URL"] ?? "").length > 0;
   baseModel = fromEnv ? process.env["OPENAI_MODEL"] ?? "" : option(options, "llm_model", "");
+  const url: string = fromEnv ? process.env["OPENAI_BASE_URL"] ?? "" : option(options, "llm_base_url", "https://api.deepseek.com");
+  const key: string = fromEnv ? ((process.env["OPENAI_API_KEY"] ?? "").length > 0 ? "OPENAI_API_KEY" : "none") : option(options, "llm_key_env", "DEEPSEEK_API_KEY");
+  baseProvider = { name: "", url: url, key: key == "none" ? "" : key };
   saved = [];
   preferred = "";
   if (existsSync(file()) == false) return ok("");
@@ -97,7 +106,8 @@ function save(): boolean {
 }
 
 function named(name: string): Saved[] { return saved.filter((m: Saved): boolean => m.name == name); }
-function lacksKey(m: Saved): boolean { return m.key.length > 0 && (process.env[m.key] ?? "").length == 0; }
+function ready(key: string): boolean { return key.length == 0 || (process.env[key] ?? "").length > 0; }
+function lacksKey(m: Saved): boolean { return ready(m.key) == false; }
 
 function find(name: string): Result<string> {
   if (name == baseName) return ok("base=on");
@@ -111,7 +121,7 @@ function find(name: string): Result<string> {
 // "deepseek-flash · api.deepseek.com · por defecto"
 function detail(m: Saved): string {
   const parts: string[] = [m.model];
-  if (m.url.length > 0) parts.push(m.url.split("/")[2]);
+  if (m.url.length > 0) parts.push(hostOf(m.url));
   if (m.context.length > 0) parts.push(m.context + " tokens");
   if (lacksKey(m)) parts.push("falta " + m.key);
   if (m.name == preferred) parts.push("por defecto");
@@ -131,19 +141,146 @@ function choose(): string {
     const parts: string[] = row.split("\t");
     return record("option", parts[0] + "\n/model " + parts[0] + "\n" + parts[1]);
   });
-  return "choose\nModelo\n" + options.join("");
+  return "choose\nModelo\n" + options.join("") + record("option", "más…\n/models from\nbuscar en la lista de un proveedor");
+}
+
+// --- La lista de un proveedor ---
+
+// Los que se han escrito en esta sesión con su dirección.
+let written: Provider[] = [];
+// Lo último que ha dado cada uno, para filtrar sin volver a pedirlo.
+interface Catalog { url: string; offers: Offer[]; }
+let catalogs: Catalog[] = [];
+// Con más, no se eligen con las flechas: se escribe y se filtran.
+const manyOffers: number = 40;
+
+function allProviders(): Provider[] {
+  const own: Provider[] = saved.filter((m: Saved): boolean => m.url.length > 0).map((m: Saved): Provider => { return { name: "", url: m.url, key: m.key }; });
+  // El recién escrito va delante: si estaba con otra clave, vale la nueva.
+  return providers([...written, baseProvider, ...own], ready);
+}
+function providerDetail(p: constRef<Provider>): string { return hostOf(p.url) + (ready(p.key) ? "" : " · falta " + p.key); }
+// Los que se pueden usar ya, delante.
+function sortedProviders(): Provider[] {
+  const all: Provider[] = allProviders();
+  return [...all.filter((p: Provider): boolean => ready(p.key)), ...all.filter((p: Provider): boolean => ready(p.key) == false)];
+}
+
+function offersOf(p: constRef<Provider>): Offer[] {
+  for (const one of catalogs) { if (one.url == p.url) return one.offers; }
+  return [];
+}
+
+function savedAs(p: constRef<Provider>, id: string): string {
+  for (const m of saved) { if (m.model == id && m.url.length > 0 && sameUrl(m.url, p.url)) return m.name; }
+  return "";
+}
+
+// "option" para una lista (choose) o "run" para el autocompletado: elegirlo lo guarda y lo usa.
+function offerRow(kind: string, p: constRef<Provider>, o: constRef<Offer>): string {
+  const name: string = savedAs(p, o.id);
+  const size: string = sizeOf(o.context, o.context.length > 0 ? parseInt(o.context) : 0);
+  const details: string[] = [size, name.length > 0 ? "guardado" : ""].filter((text: string): boolean => text.length > 0);
+  return record(kind, o.id + "\n/models use " + p.name + "/" + o.id + "\n" + details.join(" · "));
+}
+
+// "openrouter/claude" o "openrouter claude": el proveedor y lo que se busca.
+function splitProvider(text: string): string[] {
+  const at: number = text.split("").findIndex((c: string): boolean => c == "/" || c == " ");
+  return at < 0 ? [text, ""] : [text.substring(0, at), text.substring(at + 1).trim()];
+}
+function providerNamed(name: string): Provider[] { return allProviders().filter((p: Provider): boolean => p.name == name); }
+
+const fromUsage: string = "uso: /models from [proveedor[/lo que se busca]] · /models from https://… [key=VARIABLE]";
+
+// Uno con su dirección: queda para esta sesión, y con el primer modelo que se elija, guardado.
+function write(text: string): Result<string, string> {
+  const words: string[] = text.split(" ").filter((word: string): boolean => word.length > 0);
+  const one = parse("x model=x url=" + words.join(" "));
+  if (one.isOk() == false || one.value().context.length > 0 || one.value().thinking.length > 0) return err<string>(one.isOk() ? fromUsage : one.error().split("\n")[0] + "\n" + fromUsage);
+  const fresh: Provider = { name: "", url: one.value().url, key: one.value().key };
+  written = [fresh, ...written.filter((p: Provider): boolean => sameUrl(p.url, fresh.url) == false)];
+  for (const p of allProviders()) { if (sameUrl(p.url, fresh.url)) return ok(p.name); }
+  return err<string>(fromUsage);
+}
+
+// `answered`: lo que ha escrito curl; vacío la primera vez.
+function from(text: string, answered: string[]): Result<string> {
+  if (text.length == 0) {
+    return ok("choose\nProveedor\n" + sortedProviders().map((p: Provider): string => record("option", p.name + "\n/models from " + p.name + "\n" + providerDetail(p))).join(""));
+  }
+  let asked: string[] = splitProvider(text);
+  if (text.startsWith("https://") || text.startsWith("http://")) {
+    const name = write(text);
+    if (name.isOk() == false) return err<string>(name.error());
+    asked = [name.value(), ""];
+  }
+  const filter: string = asked[1];
+  const found: Provider[] = providerNamed(asked[0]);
+  if (found.length == 0) return err<string>("no se conoce el proveedor " + asked[0] + "\n" + fromUsage);
+  const p: Provider = found[0];
+  if (ready(p.key) == false) return err<string>("para ver los modelos de " + p.name + " falta la variable de entorno " + p.key + "; expórtala antes de abrir pro-agent");
+  // Buscando vale lo que ya dio; sin buscar se le vuelve a pedir.
+  if (answered.length == 0 && (filter.length == 0 || offersOf(p).length == 0)) {
+    return get("models", (p.url.endsWith("/") ? p.url.substring(0, p.url.length - 1) : p.url) + "/models", p.key.length > 0 ? ["Authorization: Bearer " + (process.env[p.key] ?? "")] : [], 30);
+  }
+  if (answered.length > 0) {
+    const read = readAnswer(p, received(answered[0]));
+    if (read.isOk() == false) return err<string>(read.error());
+    catalogs = [...catalogs.filter((c: Catalog): boolean => c.url != p.url), { url: p.url, offers: read.value() }];
+  }
+  const all: Offer[] = offersOf(p);
+  const fits: Offer[] = matching(all, filter);
+  if (fits.length == 0) return err<string>(all.length == 0 ? p.name + " no tiene ningún modelo para conversar" : "ningún modelo de " + p.name + " lleva «" + filter + "»");
+  if (filter.length == 0 && fits.length > manyOffers) {
+    return ok("do\n" + record("notice", p.name + " tiene " + numberToString(fits.length) + " modelos: sigue escribiendo parte del nombre para buscar") + record("insert", "/models from " + p.name + "/"));
+  }
+  return ok("choose\nModelos de " + p.name + "\n" + fits.map((o: Offer): string => offerRow("option", p, o)).join(""));
+}
+
+function readAnswer(p: constRef<Provider>, got: Answer): Result<Offer[], string> {
+  if (got.known == false || got.status.length == 0) return err<Offer[]>("no se ha podido preguntar a " + p.name + " (" + p.url + ")" + (got.body.length > 0 ? ": " + got.body : ""));
+  if (got.status == "401" || got.status == "403") return err<Offer[]>(p.name + (p.key.length > 0 ? " no acepta la clave de " + p.key : " pide una clave: /models from " + p.url + " key=VARIABLE"));
+  if (got.status != "200") return err<Offer[]>(p.name + " no da su lista de modelos (responde " + got.status + "); se puede guardar a mano:\n" + usage);
+  const offers = readOffers(got.body);
+  return offers.isOk() ? ok(offers.value()) : err<Offer[]>(p.name + " " + offers.error());
+}
+
+// Se llama como el modelo; si ese nombre ya es de otro, con el proveedor delante.
+function freeName(p: constRef<Provider>, id: string): string {
+  const taken = (name: string): boolean => name == baseName || name == "default" || named(name).length > 0 || offered(name);
+  let name: string = id;
+  let n: number = 1;
+  while (taken(name)) { name = p.name + ":" + id + (n > 1 ? "#" + numberToString(n) : ""); n = n + 1; }
+  return name;
+}
+
+// Guarda uno de la lista (si no lo estaba) y se pasa a él.
+function pick(text: string): Result<string> {
+  const asked: string[] = splitProvider(text);
+  const found: Provider[] = providerNamed(asked[0]);
+  if (found.length == 0 || asked[1].length == 0) return err<string>("uso: /models use proveedor/modelo");
+  const p: Provider = found[0];
+  const before: string = savedAs(p, asked[1]);
+  if (before.length > 0) return ok("do\n" + record("model", before));
+  const sizes: string[] = offersOf(p).filter((o: Offer): boolean => o.id == asked[1]).map((o: Offer): string => o.context);
+  const one = parse(freeName(p, asked[1]) + " model=" + asked[1] + " url=" + p.url + (p.key.length > 0 ? " key=" + p.key : "") + (sizes.length > 0 && sizes[0].length > 0 ? " context=" + sizes[0] : ""));
+  if (one.isOk() == false) return err<string>(one.error());
+  const fresh: Saved = one.value();
+  saved = [...saved, fresh];
+  if (save() == false) return err<string>("no se puede guardar en " + file());
+  return ok("do\n" + record("notice", "guardado " + fresh.name) + record("model", fresh.name));
 }
 
 function stored(text: string): Result<string> { return save() ? ok("done\n" + text) : err<string>("no se puede guardar en " + file()); }
 
-function command(text: string): Result<string> {
-  if (text.length == 0) {
-    if (saved.length > 0 || available.length > 0) return ok(choose());
-    return ok("done\nNo hay modelos guardados; se usa " + baseModel + ".\n" + usage + "\nEjemplo: /models add local model=qwen3 url=http://localhost:11434/v1");
-  }
+function command(text: string, answered: string[]): Result<string> {
+  if (text.length == 0) return ok(choose());
   const space: number = text.indexOf(" ");
   const action: string = space < 0 ? text : text.substring(0, space);
   const rest: string = space < 0 ? "" : text.substring(space + 1).trim();
+  if (action == "from") return from(rest, answered);
+  if (action == "use") return pick(rest);
   if (action == "add") {
     const one = parse(rest);
     if (one.isOk() == false) return err<string>(one.error());
@@ -162,7 +299,7 @@ function command(text: string): Result<string> {
     if (preferred == rest) preferred = "";
     return stored("Quitado " + rest);
   }
-  return err<string>("uso: /models · /models add … · /models default nombre · /models remove nombre");
+  return err<string>("uso: /models · /models from [proveedor] · /models add … · /models default nombre · /models remove nombre");
 }
 
 // Los nombres que encajan detrás de `order`. El que está en uso, el primero.
@@ -176,7 +313,14 @@ function names(order: string, typed: string, others: string[], current: string):
   }).join("")).join("");
 }
 
-const actions: string[][] = [["add", "guarda uno: nombre model=… url=… key=VARIABLE"], ["default", "con cuál se empieza"], ["remove", "quita uno guardado"]];
+const actions: string[][] = [["from", "elegir de la lista de un proveedor"], ["add", "guarda uno: nombre model=… url=… key=VARIABLE"], ["default", "con cuál se empieza"], ["remove", "quita uno guardado"]];
+
+// Detrás de "/models from ": los proveedores y, con uno ya preguntado, sus modelos.
+function searched(text: string): string {
+  const asked: string[] = splitProvider(text);
+  if (text.length > asked[0].length) return providerNamed(asked[0]).map((p: Provider): string => matching(offersOf(p), asked[1]).map((o: Offer): string => offerRow("run", p, o)).join("")).join("");
+  return sortedProviders().filter((p: Provider): boolean => p.name.startsWith(text)).map((p: Provider): string => record("run", p.name + "\n/models from " + p.name + "\n" + providerDetail(p))).join("");
+}
 
 function completed(roles: string[], contents: string[]): string {
   const typed: string = contents[0];
@@ -184,6 +328,7 @@ function completed(roles: string[], contents: string[]): string {
   const current: string = contents.filter((text: string, i: number): boolean => roles[i] == "current").join("");
   if (typed.startsWith("/model ")) return names("/model ", typed, others, current);
   if (typed.startsWith("/models default ")) return names("/models default ", typed, others, current);
+  if (typed.startsWith("/models from ")) return searched(typed.substring(13));
   if (typed.startsWith("/models remove ")) {
     return saved.filter((m: Saved): boolean => ("/models remove " + m.name).startsWith(typed)).map((m: Saved): string => record("run", m.name + "\n/models remove " + m.name + "\n" + detail(m))).join("");
   }
@@ -205,7 +350,7 @@ function completed(roles: string[], contents: string[]): string {
     const parsed = parseTranscript(payload);
     if (parsed.isOk() == false) return err<string>(parsed.error());
     available = parsed.value().contents.filter((text: string, i: number): boolean => parsed.value().roles[i] == "available");
-    return command(parsed.value().contents[0].trim());
+    return command(parsed.value().contents[0].trim(), parsed.value().contents.filter((text: string, i: number): boolean => parsed.value().roles[i] == "result"));
   }
   return err<string>("servicio desconocido: " + service);
 }
