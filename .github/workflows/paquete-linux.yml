@@ -23,11 +23,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  compilar:
+  # etsc se instala una vez y lo usan los demás; mientras no cambie, tampoco se repite en la siguiente petición.
+  etsc:
     if: ${{ !github.event.deleted }}
-    # La más antigua que hay: lo compilado sirve de ahí en adelante.
+    # La más antigua que hay: lo compilado sirve de ahí en adelante. La misma en los tres trabajos.
     runs-on: ubuntu-22.04
-    timeout-minutes: 80
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.version.outputs.key }}
+    steps:
+      - id: version
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote https://github.com/realprosl/estatic_ts refs/heads/main | cut -f1)"
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "key=etsc-22.04-gcc12-$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ~/etsc
+          key: ${{ steps.version.outputs.key }}
+
+      - name: Instalar etsc
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y g++-12
+          sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
+          git clone --quiet https://github.com/realprosl/estatic_ts "$RUNNER_TEMP/estatic_ts"
+          git -C "$RUNNER_TEMP/estatic_ts" checkout --quiet "$SHA"
+          "$RUNNER_TEMP/estatic_ts/install.sh" --prefix "$HOME/etsc"
+
+  # Los plugins que haya, repartidos: cada máquina compila uno de cada seis. La última, pro-agent.
+  compilar:
+    needs: etsc
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, programa]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,37 +80,61 @@ jobs:
           sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100
           sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
 
-      - name: Versión de etsc
-        id: etsc
-        run: |
-          set -euo pipefail
-          sha="$(git ls-remote https://github.com/realprosl/estatic_ts refs/heads/main | cut -f1)"
-          test -n "$sha"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@v4
-        id: cache
+      - uses: actions/cache/restore@v4
         with:
           path: ~/etsc
-          key: etsc-22.04-gcc12-${{ steps.etsc.outputs.sha }}
+          key: ${{ needs.etsc.outputs.key }}
+          fail-on-cache-miss: true
 
-      - name: Instalar etsc
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          git clone --quiet --depth 1 --recurse-submodules --shallow-submodules https://github.com/realprosl/estatic_ts "$RUNNER_TEMP/estatic_ts"
-          "$RUNNER_TEMP/estatic_ts/install.sh" --prefix "$HOME/etsc"
-
-      - name: Compilar los plugins y pro-agent
+      - name: Compilar
+        env:
+          PARTE: ${{ matrix.parte }}
         run: |
           set -euo pipefail
           export PATH="$HOME/etsc/bin:$PATH"
           etsc install
-          ./build.sh --release
-          etsc build --release --no-progress
+          mkdir -p build listo
+          if [ "$PARTE" = programa ]; then
+            etsc build --release --no-progress
+            mv build/pro-agent listo/
+          else
+            mapfile -t files < <(printf '%s\n' plugins/*.ts bridge/main.ts | awk -v parte="$PARTE" 'NR % 6 == parte')
+            if [ ${#files[@]} -gt 0 ]; then ./build.sh --release "${files[@]}"; fi
+            find build -maxdepth 1 -type f \( -name '*.so' -o -name whatsapp-bridge \) -exec mv -t listo {} +
+          fi
+          ls -l listo
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-${{ matrix.parte }}
+          path: listo/
+          retention-days: 1
+
+  empaquetar:
+    needs: [etsc, compilar]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/etsc
+          key: ${{ needs.etsc.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parte-*
+          merge-multiple: true
+          path: build
 
       - name: Preparar la carpeta
         run: |
+          set -euo pipefail
+          "$HOME/etsc/bin/etsc" install
           paquete/empaquetar.sh "$RUNNER_TEMP/paquete"
           tar -C "$RUNNER_TEMP/paquete" -czf "$RUNNER_TEMP/paquete.tar.gz" .
 
@@ -82,7 +146,7 @@ jobs:
           retention-days: 3
 
   probar:
-    needs: compilar
+    needs: empaquetar
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -140,7 +204,7 @@ jobs:
 
   # Así ./descargar.sh sabe que ha terminado, bien o mal.
   terminar:
-    needs: [compilar, probar, publicar]
+    needs: [etsc, compilar, empaquetar, probar, publicar]
     if: ${{ always() && github.event_name == 'push' && !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
