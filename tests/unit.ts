@@ -5,6 +5,8 @@ import { globRegex } from "../search";
 import { Step, parseStep, clock } from "../tui/task_format";
 import { Area, Grid, Layout, Size, measure, naturals, parseLayout, settle, spanOf, startOf } from "../tui/grid";
 import { riskOf } from "../permissions/risk";
+import { siteMatches, siteOf } from "../search/address";
+import { keep, piece } from "../search/pages";
 import { exitProcess } from "estatic:process";
 
 let failures: number = 0;
@@ -129,6 +131,30 @@ const layouts: string[][] = [
 for (const one of layouts) same(`matriz «${one[0]}» sin «${one[1]}»`, placed(one[0], one[1].split(" ")), one[2]);
 const two = layoutOf("columns 1fr 9; row 1fr a b; narrow 80; columns 1fr; row 1fr a");
 same("narrow", two.isOk() ? `${two.value().wide.areas.length} ${two.value().narrow.areas.length} ${two.value().below}` : two.error(), "2 1 80");
+
+// Direcciones: de qué sitio son. "" si no está claro.
+const sites: string[][] = [["https://Docs.Example.com/a?b#c", "docs.example.com"], ["http://example.com:8080", "example.com"], ["https://example.com.", "example.com"], ["https://example.com?x=/y", "example.com"],
+  ["https://example.com@malo.net/", ""], ["https://example.com:a@malo.net/", ""], ["https://example.com\\@malo.net", ""], ["https://ex ample.com", ""], ["https://ex%61mple.com", ""], ["https://[::1]/", ""], ["ftp://example.com", ""], ["https:///x", ""]];
+for (const one of sites) same("sitio de " + one[0], siteOf(one[0]), one[1]);
+for (const one of [["example.com", "example.com", "true"], ["example.com", "a.example.com", "true"], ["*.example.com", "a.example.com", "true"], ["example.com", "malexample.com", "false"], ["example.com", "example.com.malo.net", "false"], ["example.com", "", "false"], ["", "x.y", "true"]]) same(one[0] + " y " + one[1], siteMatches(one[0], one[1]) ? "true" : "false", one[2]);
+// Una página a trozos: juntos dan la página entera, sin partir letras.
+let long: string = "";
+for (let i = 0; i < 9000; i++) long = long + (i % 7 == 0 ? "ñandú " + numberToString(i) + "\n" : "€uro ");
+for (const text of [long, "ñ".repeat(40000), "corta"]) {
+  keep("a.b/c", text);
+  let joined: string = "";
+  let at: number = 0;
+  for (let i = 0; i < 9; i++) {
+    const part: string = piece("a.b/c", at);
+    const more: number = part.lastIndexOf("\n[… faltan ");
+    if (more < 0) { joined = joined + part; break; }
+    joined = joined + part.substring(0, more);
+    at = joined.length;
+    same("offset", part.endsWith("offset " + numberToString(at) + "]") ? "bien" : part.substring(more), "bien");
+  }
+  same("la página entera", joined == text ? "bien" : "mal", "bien");
+}
+same("página que ya no está", piece("otra.b/c", 5), "");
 
 print(failures == 0 ? "ok   reglas de permisos y matrices (" + numberToString(calm.length + risky.length + cases.length + paths.length + layouts.length) + " casos)" : numberToString(failures) + " fallo(s)");
 exitProcess(failures == 0 ? 0 : 1);

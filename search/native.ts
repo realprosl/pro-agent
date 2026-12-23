@@ -5,8 +5,9 @@
 import { parseInt } from "estatic:number";
 import JSON from "estatic:json";
 import { jsonArrayGet, jsonArrayLength, jsonAsString, jsonEscape, jsonIsArray, jsonIsObject, jsonIsString, jsonObjectGet } from "estatic:json";
+import { wholeNumber } from "../common";
 import { field } from "../views";
-import { Answer, foundBy, post, received } from "./http";
+import { Answer, foundBy, isResting, post, received, rest } from "./http";
 
 /** De quién es una dirección de API: "deepseek", "openai" o "". */
 export function providerOf(url: string): string {
@@ -19,7 +20,8 @@ function quoted(text: string): string { return "\"" + jsonEscape(text) + "\""; }
 export function ask(provider: string, url: string, key: string, tool: string, args: string): string {
   const searching: boolean = tool == "web_search";
   const what: string = searching ? field(args, "query").trim() : tool == "web_fetch" ? field(args, "url") : "";
-  if (what.length == 0 || key.length == 0) return "";
+  // Lo que sigue de una página ya leída lo tiene tool_web.
+  if (what.length == 0 || key.length == 0 || isResting(url) || wholeNumber(field(args, "offset")) > 0) return "";
   const headers: string[] = ["Authorization: Bearer " + key];
   if (provider == "openai") {
     if (searching == false) return "";
@@ -77,9 +79,14 @@ function openai(root: constRef<JsonValue>): string {
 }
 
 /** Lo encontrado, o "" si no ha podido (sin saldo, saturado, página que no abre…). */
-export function told(provider: string, tool: string, result: string): string {
+export function told(provider: string, url: string, tool: string, result: string): string {
   const got: Answer = received(result);
-  if (got.known == false || got.status != "200") return "";
+  if (got.known == false) return "";
+  if (got.status != "200") {
+    // Con una página puede ser cosa de la página.
+    if (tool != "web_fetch" || (got.status != "400" && got.status != "403" && got.status != "404")) rest(url, got);
+    return "";
+  }
   const parsed = JSON.parse<JsonValue>(got.body);
   if (parsed.isOk() == false) return "";
   const root: JsonValue = parsed.value();

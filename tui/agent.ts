@@ -417,8 +417,9 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   nextCall();
 }
 
-function finishCall(result: string): void {
-  let text: string = cleanUtf8(shorten(result).replaceAll(String.fromCharCode(0), ""));
+// `whole`: no se acorta antes de los ganchos, porque uno lo quiere entero (las páginas de internet).
+function finishCall(result: string, whole: boolean = false): void {
+  let text: string = cleanUtf8((whole ? result : shorten(result)).replaceAll(String.fromCharCode(0), ""));
   text = shorten(filterResult(callNames[callPos], callArgs[callPos], text));
   pushRecord("tool", callIds[callPos] + "\n" + text);
   addEntry("result", text);
@@ -436,7 +437,7 @@ function onToolDone(code: number, errors: string, timedOut: boolean): void {
     byModel = false;
     const told = callService("llm:tool", currentCall() + record("result", result));
     if (told.isOk() == false || told.value().length == 0) { if (executeTool()) nextCall(); return; }
-    finishCall(told.value());
+    finishCall(told.value(), true);
   } else finishCall(result.length == 0 ? "(sin salida)" : result);
   nextCall();
 }
@@ -549,8 +550,8 @@ function decide(): string {
   // Sin nadie delante, lo automático es demasiado: hace falta una regla o --yes.
   if (verdict.decision == "auto" && unattended == false) return "";
   if (verdict.decision == "deny") return "no permitido: " + verdict.reason;
-  const normal: boolean = needsConfirmation(name) && allowed.includes(name) == false;
-  if ((verdict.decision == "pass" || verdict.decision == "auto") && normal == false) return "";
+  const normal: boolean = (needsConfirmation(name) || verdict.decision == "confirm") && allowed.includes(name) == false;
+  if (verdict.decision != "ask" && normal == false) return "";
   if (unattended) return "no permitido: " + (verdict.reason.length > 0 ? verdict.reason + " y " : "") + "nadie puede autorizarlo";
   askReason.set(verdict.reason);
   // Contra lo que se pregunta siempre no vale recordar nada.

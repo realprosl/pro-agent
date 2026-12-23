@@ -1,6 +1,7 @@
 // Un agente encargado: otro pro-agent en modo -p, con su propio contexto. Nadie puede
 // darle permisos, así que solo hace lo que no los necesita. Va contando lo que hace
 // (--progress) y aquí se ve según llega.
+import process from "estatic:process";
 import JSON from "estatic:json";
 import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonIsString, jsonIsNumber } from "estatic:json";
 import { shellQuote } from "../common";
@@ -26,7 +27,7 @@ export function workerVariable(path: string): string {
 // Para ejecutarlo con env; la petición va por la entrada.
 export function subagentArgs(): string[] {
   const models: string[] = chosenModels().flatMap((name: string): string[] => ["--model", name]);
-  return ["PRO_AGENT_CHILD=1", program, "--config", config, ...models, "--no-session", "--json", "--progress", "-p", "-"];
+  return ["PRO_AGENT_CHILD=" + (process.env["PRO_AGENT_CHILD"] ?? numberToString(process.pid)), program, "--config", config, ...models, "--no-session", "--json", "--progress", "-p", "-"];
 }
 
 function text(root: constRef<JsonValue>, name: string): string {

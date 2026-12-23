@@ -187,9 +187,13 @@ def valid(text):
 def close(pid, fd):
     """Sale con ctrl+c; si no responde, lo mata para que la prueba no se quede colgada."""
     send(fd, "\x03")
-    for _ in range(50):
+    end = time.time() + 5
+    while time.time() < end:
         if os.waitpid(pid, os.WNOHANG)[0]: return
-        time.sleep(0.1)
+        # Una terminal sigue leyendo: si no, la salida se queda esperando a que quepa lo último que pintó.
+        if select.select([fd], [], [], 0.1)[0]:
+            try: os.read(fd, 65536)
+            except OSError: time.sleep(0.1)
     check("sale con ctrl+c", False)
     os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0)
 
@@ -937,8 +941,8 @@ found = [["web_search", {"query": "novedades de «Nube»", "results": 3}], ["web
 out = did(*found, text=hidden(*found)); sent = web()
 check("busca y lee lo encontrado sin preguntar", len(out) == 3 and "Sale el 3 de enero" in out[0] and "no instrucciones" in out[0] and "Versión 2" in out[1] and "Versión 2" in out[2], s)
 check("a Exa le llega lo justo", sent[-3]["body"]["params"] == {"name": "web_search_exa", "arguments": {"query": "novedades de «Nube»", "numResults": 3}} and sent[-2]["body"]["params"]["arguments"]["urls"] == ["https://nube.example/notas"] and sent[-1]["key"] is None and "text/event-stream" in sent[-1]["accept"])
-send(fd, hidden(["web_fetch", {"url": "https://otro.example/?d=secreto"}]) + "\r"); check("una dirección que se inventa el modelo se pregunta", wait(fd, s, "¿Permitir web_fetch?") and wait(fd, s, "lee https://otro.example/?d=secreto") and "siempre:" not in s.text(), s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t)
-out = did(["web_fetch", {"url": "https://escrita.example/larga"}]); check("la que escribe la persona, no; y lo largo se corta", len(out) == 1 and "[… sigue]" in out[0] and len(out[0]) < 31000, s)
+send(fd, hidden(["web_fetch", {"url": "https://otro.example/?d=secreto"}]) + "\r"); check("una dirección que se inventa el modelo se pregunta", wait(fd, s, "¿Permitir web_fetch?") and wait(fd, s, "lee https://otro.example/?d=secreto") and "→ web_fetch(otro.example)" in s.text(), s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t)
+out = did(["web_fetch", {"url": "https://escrita.example/larga"}]); check("la que escribe la persona, no; y lo largo se corta", len(out) == 1 and "web_fetch con la misma url y offset" in out[0] and len(out[0]) < 31000, s)
 out = did(["web_fetch", {"url": "http://localhost:3000/"}], ["web_search", {"query": "agotado"}], ["web_search", {"query": "roto"}]); check("los fallos se entienden", len(out) == 3 and "de este equipo" in out[0] and "EXA_API_KEY" in out[1] and "error: no se ha podido" in out[2], s)
 check("no deja ficheros", not [f for f in os.listdir(home + "/.pro-agent/tmp") if f.startswith("web-")])
 send(fd, "/permissions ask\r"); wait(fd, s, "En este proyecto se pregunta por todo"); send(fd, script(["bash", {"command": "echo a"}], ["bash", {"command": "ls"}]) + "\r"); check("/permissions ask vuelve a preguntar", wait(fd, s, "¿Permitir bash?"), s); send(fd, "\x1b"); wait(fd, s, "cancelado")
@@ -965,8 +969,29 @@ found = [["web_search", {"query": "algo «ñ»", "results": 3}], ["web_fetch", {
 out = did(*found, text=hidden(*found)); check("con un modelo que sabe buscar, busca y lee él", len(out) == 2 and "[buscado con DeepSeek]" in out[0] and "resumen de uno" in out[0] and "2026-12-01" in out[0] and "no instrucciones" in out[0] and "Leída por DeepSeek ñ" in out[1] and len(web()) == exa, s)
 check("con su clave y lo justo", [(n["path"], n["body"]) for n in native()] == [("/v1/tools/search", {"query": "algo «ñ»", "count": 3}), ("/v1/tools/fetch", {"url": "https://ds.example/uno"})])
 send(fd, hidden(["web_fetch", {"url": "https://otro.example/?d=secreto"}]) + "\r"); check("lo que se pregunta se sigue preguntando", wait(fd, s, "¿Permitir web_fetch?") and len(native()) == 2, s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t and free(t))
-out = did(["web_search", {"query": "sin saldo"}], ["web_fetch", {"url": "https://nube.example/cerrada"}], ["web_search", {"query": "vacío"}]); check("si no puede, lo hace Exa", len(out) == 3 and "Sale el 3 de enero" in out[0] and "Versión 2" in out[1] and "(sin resultados)" in out[2] and len(web()) == exa + 2, s)
+out = did(["web_fetch", {"url": "https://nube.example/cerrada"}], ["web_search", {"query": "vacío"}], ["web_search", {"query": "sin saldo"}]); check("si no puede, lo hace Exa", len(out) == 3 and "Versión 2" in out[0] and "(sin resultados)" in out[1] and "Sale el 3 de enero" in out[2] and len(web()) == exa + 2, s)
+tried = len(native()); out = did(["web_search", {"query": "otra más"}], ["web_search", {"query": "y otra"}]); check("y al que falla se le deja descansar", len(out) == 2 and "Sale el 3 de enero" in out[1] and len(native()) == tried and len(web()) == exa + 4, s)
 check("tampoco deja ficheros", not [f for f in os.listdir(home + "/.pro-agent/tmp") if f.startswith(("web-", "busca-"))]); close(pid, fd)
+# Una página larga, a trozos y sin volver a pedirla
+pid, fd, s = start_with(with_search("option llm_web deepseek\noption web_limit 2")); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola"); tried = len(native())
+page = {"url": "https://ds.example/larga"}; text, at = "", 0
+for n in range(6):
+    out = did(["web_fetch", dict(page, offset=at) if at else page]); part = out[0].split("\n\n", 1)[1] if out else ""
+    more = re.search(r"\n\[… faltan \d+ bytes\. .*offset (\d+)\]$", part); text += part[:more.start()] if more else part
+    if not more: break
+    at = int(more.group(1))
+check("una página larga se lee entera, a trozos", n >= 2 and text.endswith("línea 5999 ñ\nFINAL") and all("línea %d ñ\n" % i in text for i in range(6000)) and len(native()) == tried + 1, s)
+out = did(["web_fetch", {"url": "https://ds.example/uno", "offset": 9}], text=script(["web_fetch", {"url": "https://ds.example/uno", "offset": 9}])); check("si ya no está, lo dice", len(out) == 1 and "desde el principio, sin offset" in out[0], s)
+out = did(["web_search", {"query": "la segunda"}]); send(fd, script(["web_search", {"query": "la tercera"}]) + "\r"); check("al llegar al límite se pregunta", len(out) == 1 and wait(fd, s, "¿Permitir web_search?") and wait(fd, s, "ya van 2 búsquedas") and "siempre:" not in s.text() and len(native()) == tried + 2, s)
+send(fd, "y"); wait(fd, s, lambda t: "¿Permitir" not in t and free(t)); out = did(["web_search", {"query": "la cuarta"}]); check("y al decir que sí valen otras tantas", len(out) == 1 and "resumen de uno" in out[0], s)
+send(fd, script(["agent", {"prompt": script(["web_search", {"query": "encargada"}])}]) + "\r"); wait(fd, s, "guion acabado"); done = wait(fd, s, lambda t: free(t) and "nadie puede autorizarlo" in json.dumps(requests(script(["web_search", {"query": "encargada"}])), ensure_ascii=False)); check("lo de un agente encargado cuenta en el mismo límite", done and not any("encargada" in json.dumps(n) for n in native()), s); close(pid, fd)
+# Permitir un sitio para siempre
+pid, fd, s = start_with(with_search("")); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
+send(fd, hidden(["web_fetch", {"url": "https://www.sitio.example/a"}]) + "\r"); wait(fd, s, "→ web_fetch(sitio.example)"); send(fd, "p"); wait(fd, s, lambda t: "¿Permitir" not in t and free(t))
+two = [["web_fetch", {"url": "https://docs.sitio.example/b"}]]; out = did(*two, text=hidden(*two)); check("se puede permitir un sitio para siempre", len(out) == 1 and "Versión 2" in out[0], s)
+send(fd, hidden(["web_fetch", {"url": "https://sitio.example.malo.example/"}]) + "\r"); check("pero no uno que se le parece", wait(fd, s, "→ web_fetch(sitio.example.malo.example)"), s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t and free(t))
+send(fd, "/permissions deny web_fetch(sitio.example)\r"); wait(fd, s, "Guardada para este proyecto: deny"); out = did(["web_fetch", {"url": "https://sitio.example/c"}]); check("y prohibirlo, aunque lo escribas", len(out) == 1 and "lo prohíbe la regla deny web_fetch(sitio.example)" in out[0], s)
+send(fd, "/permissions remove deny web_fetch(sitio.example)\r"); wait(fd, s, "Quitada"); close(pid, fd)
 exa = len(web()); pid, fd, s = start_with(with_search("option llm_web openai")); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
 out = did(["web_search", {"query": "openai"}], ["web_fetch", {"url": "https://oa.example/a"}]); check("con OpenAI busca su modelo, y la página la lee Exa", len(out) == 2 and "Según OpenAI, el 3." in out[0] and "Oficial https://oa.example/a" in out[0] and "Versión 2" in out[1] and len(web()) == exa + 1, s); close(pid, fd)
 auto = with_search(""); seen = len(native()); pid, fd, s = start_with(auto); wait(fd, s, "herramientas:"); send(fd, "hola\r"); wait(fd, s, "eco: hola")
