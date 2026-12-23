@@ -17,9 +17,9 @@ etsc install >/dev/null
 etsc build --release --no-progress >/dev/null
 
 # 1. Errores de configuración (no necesitan terminal)
-run() { env -u OPENAI_BASE_URL DEEPSEEK_API_KEY=x "$here/build/pro-agent" --config "$1" </dev/null 2>&1 || true; }
+run() { env -u OPENAI_BASE_URL DEEPSEEK_API_KEY=x "$here/build/pro-agent" --config "$1" "${@:2}" </dev/null 2>&1 || true; }
 printf 'plugin %s/build/libtool_read.so\n' "$here" > "$work/sin_llm.conf"
-expect "falta el modelo" "ningún plugin ofrece un modelo" "$(run "$work/sin_llm.conf")"
+expect "falta el modelo" "ningún plugin ofrece un modelo" "$(run "$work/sin_llm.conf" -p hola)"
 printf 'plugin %s/build/libtool_read.so\nplugin %s/build/libtool_read.so\n' "$here" "$here" > "$work/dos.conf"
 expect "dos plugins con el mismo servicio" "lo ofrecen dos plugins" "$(run "$work/dos.conf")"
 printf 'plugin /no/existe.so\n' > "$work/mal.conf"
