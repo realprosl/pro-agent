@@ -49,7 +49,10 @@ body{padding:0}
 .plugin:hover{background:var(--ui-selection)}
 .plugin b{min-width:8.5rem;font-weight:400}
 .plugin span{color:var(--ui-muted)}
+.rejilla{display:grid;gap:0 1rem!important;align-items:stretch!important;justify-items:stretch;flex:1 1 0!important;min-height:0;padding:0 1.25rem .6rem}
+.celda{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.4rem}
+.celda .conversacion{padding:1rem 0}
 .barra{border-left:1px solid var(--ui-selection);padding:1rem;gap:.8rem;overflow:auto;width:21rem!important;height:100%}
 @media(max-width:60rem){.barra{display:none}}
-@media(max-width:40rem){.plugin b{min-width:6.5rem}.plugin span{font-size:.85em}.principal{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}
+@media(max-width:40rem){.plugin b{min-width:6.5rem}.plugin span{font-size:.85em}.principal,.rejilla{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}
 `;

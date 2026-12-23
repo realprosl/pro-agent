@@ -19,9 +19,10 @@ import { restart } from "./restart";
 import { setProject, useTerminal } from "./ui";
 import { resumeCallback, setWeb } from "./plugin_commands";
 import { bootPlugins, doTurns } from "./actions";
+import { loadLayout, misplaced } from "./layout";
 import { syncPanels } from "./panels";
 import { refreshButtons } from "./buttons";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels } from "./registry";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels, pluginNames } from "./registry";
 import { phase, setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
@@ -182,6 +183,12 @@ const start: string = pluginViewOf("view:start", "terminal", toolNames().split("
 if (start.length > 0) addEntry("view", start);
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
+if (headless == false && lines == false) {
+  const wrong: string = loadLayout();
+  if (wrong.length > 0) addEntry("error", wrong);
+  const unseen: string[] = misplaced(pluginNames());
+  if (unseen.length > 0) addEntry("info", `no se ${unseen.length == 1 ? "ve" : "ven"} ${unseen.join(", ")}: no ${unseen.length == 1 ? "está" : "están"} en la matriz de la configuración (row)`);
+}
 
 setInterval(() => { checkDeadline(); tickTask(); }, 200);
 tickMinute();

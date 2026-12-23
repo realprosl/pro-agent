@@ -25,7 +25,7 @@ export function AgenteEstrecho(): View {
   return Agentes(subagents.get().slice(-1).filter((a: Subagent): boolean => a.state.get() == "running"), columns, narrowRows);
 }
 
-function Agentes(all: Subagent[], width: number, room: number): View {
+export function Agentes(all: Subagent[], width: number, room: number): View {
   if (all.length == 0) return Empty();
   const now: number = enWeb() == false && all.some((a: Subagent): boolean => a.state.get() == "running") ? useAnimation() : 0;
   return Pieza("view:agents", width, count("height", room) + count("now", now)

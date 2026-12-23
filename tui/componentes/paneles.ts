@@ -15,7 +15,7 @@ export function Paneles(place: string): View {
       .map((p: Panel): View => component(`panel${p.id}`, () => Caja(p))));
 }
 
-function Caja(panel: Panel): View {
+export function Caja(panel: Panel): View {
   if (panel.rows.get() == 0) return Empty();
   return Box({ width: FILL, title: panel.title.get() }, Lines(panel.lines.get()));
 }

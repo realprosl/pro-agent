@@ -813,13 +813,12 @@ def cli(*args): return subprocess.run([here + "/build/pro-agent", "--config", os
 off = home + "/.pro-agent/plugins.off"
 pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
 foot = lambda t: t.split("╰")[-1]
-check("el botón está al pie", wait(fd, s, lambda t: "plugins" in foot(t)), s)
-send(fd, "\t"); check("se llega con el tabulador", wait(fd, s, lambda t: "▐ plugins ▌" in foot(t)), s)
-send(fd, "\r"); check("y al pulsarlo sale la ventana con los plugins", wait(fd, s, "puestos ·") and "[✓] complete" in s.text() and "esc cierra" in s.text(), s)
+check("el gestor no está a la vista", wait(fd, s, "↑0 ↓0") and "plugins" not in foot(s.text()), s)
+send(fd, "\x10"); check("ctrl+p abre la ventana con los plugins", wait(fd, s, "puestos ·") and "[✓] complete" in s.text() and "esc cierra" in s.text(), s)
 send(fd, "\x1b[B" * 5); wait(fd, s, "› [✓] complete"); send(fd, " "); check("espacio quita el marcado", wait(fd, s, "[ ] complete"), s)
 send(fd, "\x1b"); check("esc la cierra", wait(fd, s, lambda t: "puestos ·" not in t and "complete: quitado" in t), s)
-send(fd, "\x1b[Z"); send(fd, "/mod"); check("y al escribir ya no sale nada", wait(fd, s, lambda t: "/mod" in t.split("╭")[-1] and "modelos guardados" not in t), s); send(fd, "\x7f" * 4)
-send(fd, "\x10"); check("ctrl+p también la abre", wait(fd, s, "[ ] complete"), s)
+send(fd, "/mod"); check("y al escribir ya no sale nada", wait(fd, s, lambda t: "/mod" in t.split("╭")[-1] and "modelos guardados" not in t), s); send(fd, "\x7f" * 4)
+send(fd, "/plugins\r"); check("/plugins también la abre", wait(fd, s, "[ ] complete"), s)
 send(fd, "\r"); check("y enter lo vuelve a poner", wait(fd, s, "[✓] complete"), s)
 send(fd, " "); wait(fd, s, "[ ] complete"); send(fd, "\x1b"); close(pid, fd)
 check("se acuerda de lo quitado", "complete" in open(off).read())
@@ -828,11 +827,11 @@ pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:"); send(fd, "/mod");
 send(fd, "/plugin on complete\r"); wait(fd, s, "complete: puesto"); send(fd, "/mod"); check("/plugin on lo pone", wait(fd, s, "› /model "), s); send(fd, "\x7f" * 4)
 send(fd, "/plugin off llm-openai\r"); check("se puede quitar hasta el modelo", wait(fd, s, "llm-openai: quitado") and wait(fd, s, "sin modelo"), s)
 send(fd, "hola\r"); check("y entonces dice qué falta", wait(fd, s, "ningún plugin ofrece llm:request"), s)
-send(fd, "/plugin off manager\r"); check("y el propio gestor: se va con su botón", wait(fd, s, lambda t: "manager: quitado" in t and "plugins" not in foot(t)), s); close(pid, fd)
+send(fd, "/plugin off manager\r"); wait(fd, s, "manager: quitado"); send(fd, "\x10"); send(fd, "/plugins\r"); check("y el propio gestor", wait(fd, s, "orden desconocida: /plugins") and "puestos ·" not in s.text(), s); close(pid, fd)
 r = cli("-p", "hola"); check("-p sin modelo falla y lo dice", r.returncode != 0 and "ningún plugin ofrece un modelo" in r.stderr)
 r = cli("--on", "manager"); q = cli("--on", "llm-openai"); check("desde fuera se vuelve a poner", "manager: puesto" in r.stdout and "llm-openai: puesto" in q.stdout and open(off).read() == "", type("S",(),{"text":lambda self: repr((r.stdout, r.stderr, q.stdout, q.stderr, open(off).read()))})())
 cli("--off", "permissions"); pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
-send(fd, "crea\r"); check("sin el plugin de permisos se sigue preguntando", wait(fd, s, "¿Permitir write?") and "plugins" not in foot(s.text()), s); close(pid, fd); cli("--on", "permissions")
+send(fd, "crea\r"); check("sin el plugin de permisos se sigue preguntando", wait(fd, s, "¿Permitir write?"), s); close(pid, fd); cli("--on", "permissions")
 r = cli("--on", "nada"); check("y si no existe lo dice", r.returncode == 1 and "nada" in r.stderr)
 
 # --- Cada parte de la pantalla es de un plugin ---
@@ -867,6 +866,37 @@ send(fd, "/plugin off conversation\r"); wait(fd, s, "↑11"); s = Screen(); send
 send(fd, "sigue\r"); check("al quitar las dos se pasa a línea de órdenes, con la misma sesión", wait(fd, s, "eco: sigue") and "╭" not in s.text() and "hola" in open(log).read().splitlines()[-1], s)
 send(fd, "/plugin on prompt\r"); check("y al poner una, vuelve la pantalla", wait(fd, s, "escribe una petición"), s)
 send(fd, "/plugin on conversation\r"); check("con lo hablado", wait(fd, s, "eco: sigue"), s); close(pid, fd)
+
+# --- La pantalla repartida con una matriz ---
+def grid(text, *more):
+    path = os.path.join(home, "matriz.conf")
+    with open(path, "w") as f: f.write(open(conf).read() + "".join("plugin %s\n" % m for m in more) + text)
+    return path
+def rows(): return s.text().split("\n")
+def row_of(text): return next((i for i, one in enumerate(rows()) if text in one), -1)
+matrix = "columns 1fr 30   # la de la derecha, fija\nrow 1 usage buttons\nrow auto prompt prompt\nrow 1fr conversation agents\nrow 1 status status\nnarrow 60\ncolumns 1fr\nrow 1fr conversation\nrow auto prompt\n"
+pid, fd, s = start_with(grid(matrix, os.environ["HOLA"] + "/vista.so")); wait(fd, s, "herramientas:")
+check("cada cosa en su sitio: el pie arriba, luego la entrada y debajo la conversación", wait(fd, s, "saluda") and row_of("↑0 ↓0") == 0 == row_of("saluda") and row_of("escribe una petición") == 2 and 4 <= row_of("herramientas:") <= 6, s)
+send(fd, "\t"); check("el tabulador lleva a los botones", wait(fd, s, "▐ saluda ▌"), s); send(fd, "\r"); check("y se pulsan", wait(fd, s, "hola desde el botón"), s); send(fd, "\x1b[Z")
+send(fd, "hola\r"); check("se puede hablar", wait(fd, s, "eco: hola"), s); time.sleep(0.5)
+send(fd, script(["agent", {"prompt": "busca algo"}]) + "\r")
+check("los agentes salen en su columna, con su ancho", wait(fd, s, "guion acabado") and wait(fd, s, "✓ terminado") and max(one.find("╭") for one in rows()[3:]) == W - 30, s)
+send(fd, "\x02"); check("y al ocultarlos la conversación ocupa su sitio", wait(fd, s, lambda t: "✓ terminado" not in t) and "guion acabado" in s.text(), s); send(fd, "\x02"); wait(fd, s, "✓ terminado")
+shutil.rmtree(work + "/sub", ignore_errors=True); send(fd, "crea\r"); check("la pregunta sale en el sitio de la entrada", wait(fd, s, "¿Permitir ") and row_of("¿Permitir ") == 2, s); send(fd, "\x1b"); wait(fd, s, "cancelado")
+send(fd, "/plugin off prompt\r"); check("lo que se quita no ocupa", wait(fd, s, lambda t: "escribe una petición" not in t and "╭─ fake" not in t), s); close(pid, fd); cli("--on", "prompt")
+fcntl_size = lambda fd, w: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, w, 0, 0))
+pid, fd, s = start_with(grid(matrix)); wait(fd, s, "herramientas:"); fcntl_size(fd, 50); s = Screen()
+check("con menos columnas, la otra matriz", wait(fd, s, "escribe una petición") and row_of("escribe una petición") > H - 5 and "↑0" not in s.text(), s); close(pid, fd)
+pid, fd, s = start_with(grid("columns 1fr\nrow 1fr conversation\nrow auto status\n")); check("lo que no está en la matriz se avisa", wait(fd, s, "no se ven prompt, usage, agents: no están en la matriz") and "╭" not in s.text(), s); close(pid, fd)
+pid, fd, s = start_with(grid("columns 1fr\nrow 1fr conversation\nrow 3 status\n") ); wait(fd, s, "herramientas:"); close(pid, fd)
+at = len(open(conf).read().split("\n")) + 1
+for bad, why in [("columns 1fr\nrow 1fr nada\n", "matriz.conf:%d: no hay ningún plugin que se llame «nada»" % at), ("columns 1fr\nrow 1fr ask\n", "«ask» no tiene sitio propio: sale donde la entrada"), ("columns 1fr\nrow 1fr models\n", "«models» no enseña nada que se pueda colocar"), ("columns 1fr 1fr\nrow 1 prompt status\nrow 1 status prompt\n", "las celdas de prompt no forman un rectángulo")]:
+    pid, fd, s = start_with(grid(bad)); check("matriz mal escrita: " + why[-30:], wait(fd, s, lambda t: why in " ".join(t.split()) and "Se usa el reparto de siempre" in " ".join(t.split()) and "escribe una petición" in t), s); close(pid, fd)
+put_repo = os.path.join(home, "gitrepo"); os.mkdir(put_repo); subprocess.run(["git", "init", "-q", "-b", "principal"], cwd=put_repo, check=True); open(put_repo + "/x.txt", "w").write("x")
+old_work, work = work, put_repo
+pid, fd, s = start_with(grid("option git_every 1\ncolumns 28 1fr\nrow auto git conversation\nrow 1fr . conversation\nrow auto prompt prompt\n", here + "/build/libgit.so"))
+check("un panel, donde diga la matriz", wait(fd, s, "principal") and wait(fd, s, "? x.txt") and rows()[0].startswith("╭─ git") and rows()[0].find("╮") == 27, s); close(pid, fd)
+work = old_work
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

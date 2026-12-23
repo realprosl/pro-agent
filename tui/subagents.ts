@@ -1,6 +1,7 @@
 // Los agentes encargados en esta conversación, para la barra lateral. Cada uno lleva sus
 // propias señales: al avanzar solo se rehace su componente.
-import { Signal, signal, useScreenSize } from "easy-ui/ui";
+import { Signal, signal, useContext, useScreenSize } from "easy-ui/ui";
+import { parseInt } from "estatic:number";
 import { charStart } from "../common";
 import { panelRows } from "./panels";
 import { hasService, pluginsVersion } from "./registry";
@@ -54,8 +55,11 @@ export function sidebarWidth(columns: number): number {
   return (subagents.get().length > 0 && hasService("view:agents")) || panelRows("right") > 0 ? barWidth(columns) : 0;
 }
 
-// Lo que queda para la conversación.
+// Lo que queda para la conversación y lo que va con ella.
 export function useMainWidth(): number {
+  // Con una matriz, el de su sitio (componentes/rejilla.ts).
+  const given: string = useContext("width", "");
+  if (given.length > 0) return parseInt(given);
   const [columns, rows] = useScreenSize();
   const side: number = sidebarWidth(columns);
   return side == 0 ? columns : columns - side - 1;

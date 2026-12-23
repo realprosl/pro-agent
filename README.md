@@ -57,7 +57,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -86,7 +86,7 @@ la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
 Un plugin puede tener un panel, que aparece al cargarlo y desaparece al quitarlo. El plugin `git` trae uno: la rama, lo que
 va por delante (↑) y por detrás (↓), y los ficheros cambiados (mira cada 3 segundos; `option git_every`).
 
-Cada plugin dice dónde prefiere ir; la última palabra es tuya, en `tui.conf`:
+Cada plugin dice dónde prefiere ir; la última palabra es tuya, en `tui.conf` (o con una matriz: ver [Repartir la pantalla](#repartir-la-pantalla)):
 
 ```
 option panel_git right      # en la barra de la derecha
@@ -323,10 +323,44 @@ function Hola(): View { return Column({}, Text("Hola"), Text(`mido ${panelWidth.
 Un `etsc` con `--shared`, `@dlexport`, `estatic:dynlib` y, para WhatsApp, `estatic:crypto` y `estatic:websocket`, `g++` y `curl`. Pruebas: `./test.sh`
 (además necesita `python3` y `node` 22).
 
+## Repartir la pantalla
+
+Dónde va cada plugin y cuánto ocupa se dice en el `.conf` con una matriz: un dibujo de la pantalla hecho con sus nombres. Vale para el
+terminal y para el navegador, y se lee al arrancar. Sin ella, la pantalla se reparte como siempre.
+
+```
+columns   1fr           32
+row 1fr   conversation  agents
+row auto  conversation  git
+row auto  status        status
+row auto  prompt        prompt
+row 1     usage         buttons
+
+narrow 80
+columns   1fr
+row 1fr   conversation
+row auto  prompt
+```
+
+- **`columns`**: el ancho de cada columna. **`row`**: el alto de la fila y qué va en cada columna.
+- **Tamaños**: un número son caracteres de ancho o líneas de alto; `auto`, lo que ocupe; `1fr`, lo que sobre (`2fr` se lleva el doble que `1fr`).
+  En el navegador una fila fija crece si lo que lleva es más alto, como un botón.
+- **Celdas**: un nombre repetido ocupa todas esas celdas, que tienen que formar un rectángulo. Un punto (`.`) es un hueco.
+- **`narrow 80`**: lo que sigue se usa con menos de 80 columnas; por ejemplo, en un móvil.
+
+Se pueden colocar `conversation`, `prompt`, `status`, `usage`, `agents` y los plugins con panel (`git`). `buttons` es el sitio de los botones que
+pongan otros plugins; de serie no hay ninguno. Los permisos y las listas salen donde la entrada y, si no está en la matriz, abajo del todo. La cabecera del
+navegador va siempre arriba, y las ventanas, encima de todo.
+
+- Lo que se quita, o no tiene nada que enseñar (`agents` sin agentes), deja su sitio al vecino con el que comparta un lado entero.
+- Un plugin puesto que no está en la matriz no se ve, y se avisa. Si se cambia uno por otro que hace lo mismo, sigue valiendo el nombre de antes mientras los dos estén puestos.
+- `ctrl+b` oculta `agents` y los paneles de la derecha, estén donde estén.
+- Si algo no cabe, cede lo que más ocupe. Si la matriz está mal, se dice en qué línea y se usa el reparto de siempre.
+
 ## Poner y quitar plugins
 
-Al pie hay un botón, `plugins` (con el tabulador y `enter`, o `ctrl+p`; en el navegador, un clic), que abre una ventana con
-todos: `↑`/`↓` mueven y `espacio` pone o quita. Se nota al momento y se recuerda (`~/.pro-agent/plugins.off`).
+Con `ctrl+p`, o la orden `/plugins` (en un móvil no hay teclas), se abre una ventana con todos: `↑`/`↓` mueven y `espacio` pone o
+quita; en el navegador, un clic. Se nota al momento y se recuerda (`~/.pro-agent/plugins.off`).
 
 Quitar un plugin quita lo que hace **y** lo que enseña; el núcleo no pone nada en su lugar. Sin `complete` no sale nada al
 escribir `/`, y sin un plugin de modelo pone «sin modelo» y no hay con quién hablar. Con `permissions` quitado se pierden sus
