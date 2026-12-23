@@ -571,6 +571,9 @@ export function runTask(label: string, command: string, seconds: number, onDone:
   watchErrors(readStep);
 }
 
+// En la vuelta siguiente (por qué, en commands.ts).
+export function submitSoon(text: string, files: Attachment[]): void { setTimeout(() => { submit(text, files); }, 0); }
+
 export function submit(text: string, files: Attachment[]): void {
   const message: Message = { text: text, files: files };
   if (phase.peek() != "idle") { queue.set([...queue.peek(), message]); return; }

@@ -6,7 +6,7 @@ import { exit } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
 import { addEntry, clearScreen } from "./state";
 import { clearSubagents } from "./subagents";
-import { compact, phase, reset, runTask, submit } from "./agent";
+import { compact, phase, reset, runTask, submitSoon } from "./agent";
 import { takeRecords } from "./attachments";
 import { showWindow } from "./panels";
 import { openChoice } from "./choice";
@@ -104,7 +104,7 @@ function step(name: string, payload: string): void {
   }
   if (reply.startsWith("do\n")) { runOrders(reply.substring(3)); return; }
   refreshSystem();
-  if (reply.startsWith("send\n")) { submit(reply.substring(5), []); return; }
+  if (reply.startsWith("send\n")) { submitSoon(reply.substring(5), []); return; }
   if (reply.startsWith("choose\n")) { openChoice(reply.substring(7), savedModel()); return; }
   if (reply.startsWith("open\n")) { if (showWindow(reply.substring(5)) == false) addEntry("error", "no hay ninguna ventana " + reply.substring(5)); return; }
   if (reply.startsWith("callback\n")) {

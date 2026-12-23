@@ -1,7 +1,7 @@
 // Los paneles de los plugins: el borde y el sitio los pone el core; lo de dentro, el plugin.
 import { Key, View, component, useEffect, useFocus, useScreenSize, FILL, Box, Column, Lines, Modal, Empty, Button, Text } from "easy-ui/ui";
 import { phase } from "../agent";
-import { perform } from "../actions";
+import { performSoon } from "../actions";
 import { clase, enWeb } from "../estilos";
 import { Transcript } from "../../common";
 import { Html, Piezas, readPieces } from "./pieza";
@@ -33,7 +33,7 @@ function Contenido(panel: Panel): View {
   useFocus((key: Key): boolean => {
     if (key.name == "escape") return false;
     const asked: string = typeInWindow(key);
-    if (asked.length > 0) perform(asked);
+    if (asked.length > 0) performSoon(asked);
     return true;
   });
   const lines: string[] = panel.lines.get();
@@ -41,7 +41,7 @@ function Contenido(panel: Panel): View {
   if (html.roles.length == 0) return Lines(lines);
   const press = (at: number): void => {
     const asked: string = pressInWindow(at);
-    if (asked.length > 0) perform(asked);
+    if (asked.length > 0) performSoon(asked);
   };
   // En un móvil no hay tecla esc.
   return Column({ width: FILL, style: clase("ventana") },
