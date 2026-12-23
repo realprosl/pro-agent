@@ -7,6 +7,7 @@ import { conversacion, enWeb } from "../estilos";
 import { useMainWidth } from "../subagents";
 import { hasService, pluginsVersion } from "../registry";
 import { callView, fact, flag } from "../pieces";
+import { barWidth } from "./marco";
 import { Pieza, nothing } from "./pieza";
 
 // En la web se puede subir con el ratón: van los últimos mensajes, quepan o no.
@@ -24,7 +25,7 @@ export function Conversacion(): View {
 
 function Mensaje(entry: Entry): View {
   const text: string = entry.text.get();
-  return Pieza("view:message", useMainWidth(), fact("kind", entry.kind) + fact("text", text) + fact("view", viewOf(entry.kind, text)) + flag("expanded", expanded.get()), nothing);
+  return Pieza("view:message", useMainWidth() - (enWeb() ? 0 : barWidth), fact("kind", entry.kind) + fact("text", text) + fact("view", viewOf(entry.kind, text)) + flag("expanded", expanded.get()), nothing);
 }
 
 // Lo que enseña el plugin de esa herramienta ("nombre argumentos") o de esa orden ("servicio texto").

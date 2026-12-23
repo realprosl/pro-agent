@@ -17,6 +17,7 @@ import { Abajo } from "./abajo";
 import { Agentes } from "./barra";
 import { Conversacion } from "./conversacion";
 import { Botones, Estado, Lado } from "./estado";
+import { ventanaDe } from "./marco";
 import { Caja } from "./paneles";
 
 const gap: number = 1;
@@ -146,10 +147,10 @@ function Pintada(grid: Grid, widths: number[], columns: number, height: number, 
         const top: number = startOf(heights, areas[i].row, 0);
         const room: number = spanOf(heights, areas[i].row, areas[i].rows, 0);
         const width: number = spanOf(widths, areas[i].col, areas[i].cols, gap);
-        const mine: string[] = lines[i];
         // De la conversación se ve el final, o `up` líneas antes; de la entrada, el recuadro.
+        const mine: string[] = parts[i] == "view:message" ? ventanaDe(lines[i], room, up, width) : lines[i];
         const over: number = Math.max(0, mine.length - room);
-        const first: number = parts[i] == "view:message" ? Math.max(0, over - up) : parts[i] == "view:input" ? over : 0;
+        const first: number = parts[i] == "view:input" ? over : 0;
         for (let y = 0; y < room && top + y < height; y++) out[top + y] = fitWidth(out[top + y], x) + (first + y < mine.length ? fitWidth(mine[first + y], width) : " ".repeat(width));
       }
     }

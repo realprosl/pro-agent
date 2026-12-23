@@ -13,7 +13,8 @@ function start(data: constRef<Payload>): string {
     `herramientas: ${data.all("tool").join(", ")}`,
     ...data.all("start"),
     `órdenes: ${data.all("command").map((name: string): string => "/" + name).join(" ")}`,
-    "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale"];
+    "enter envía · esc cancela · ctrl+v pega una imagen · @ruta adjunta un archivo · ctrl+c sale",
+    "re pág y av pág, o mayús+↑ y mayús+↓, suben y bajan por la conversación · ctrl+o enseña enteras las salidas largas"];
   return line("title", "pro-agent") + lines.map((text: string): string => line("dim", text)).join("");
 }
 

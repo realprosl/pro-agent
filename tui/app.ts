@@ -42,6 +42,8 @@ export function App(): View {
   useAtajos();
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
+  useKey("shift+up", () => { scroll.set(scroll.peek() + 1); });
+  useKey("shift+down", () => { scroll.set(Math.max(0, scroll.peek() - 1)); });
 
   if (gridAt(columns).length > 0) return Layers(component("rejilla", Rejilla), component("ventana", Ventana));
   return Layers(

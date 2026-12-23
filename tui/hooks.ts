@@ -3,8 +3,8 @@
 // y cada uno ve lo que dejó el anterior. Responden "pass", "replace\\n<texto>" o, donde se
 // puede impedir algo, "deny\\n<motivo>".
 //
-//   tool.check       registros tool y args, antes de ejecutar. También "allow" (sin
-//                    preguntar) y "ask\\n<motivo>" (preguntar siempre); replace cambia los args
+//   tool.check       registros tool, args y said (lo último que ha escrito la persona), antes de ejecutar. También "allow" (sin
+//                    preguntar), "auto" (sin preguntar si hay alguien delante), "pass\\n<por qué se preguntaría>" y "ask\\n<motivo>" (preguntar siempre); replace cambia los args
 //   tool.result      registros tool, args y result; replace cambia lo que ve el modelo
 //   prompt.system    el prompt del sistema ya montado
 //   session.compact  las instrucciones para resumir; deny impide compactar
@@ -12,7 +12,7 @@ import { parseTranscript, record } from "../common";
 import { hookPlugins, callPluginHandle } from "./registry";
 import { addEntry } from "./state";
 
-// decision: pass | allow | ask | deny
+// decision: pass | auto | allow | ask | deny
 export interface Verdict { decision: string; reason: string; args: string; }
 
 function rest(reply: string): string {
@@ -20,24 +20,27 @@ function rest(reply: string): string {
   return eol < 0 ? "" : reply.substring(eol + 1);
 }
 
-// Gana lo más estricto: deny, ask, allow y pass. Un gancho que falla impide la llamada:
+// Gana lo más estricto: deny, ask, allow, auto y pass. Un gancho que falla impide la llamada:
 // puede ser el que protege de algo.
-export function checkTool(tool: string, args: string): Verdict {
+// `said` es lo último que ha escrito la persona.
+export function checkTool(tool: string, args: string, said: string): Verdict {
   let current: string = args;
   let decision: string = "pass";
   let reason: string = "";
   for (const handle of hookPlugins("tool.check")) {
-    const called = callPluginHandle(handle, "hook:tool.check", record("tool", tool) + record("args", current));
+    const called = callPluginHandle(handle, "hook:tool.check", record("tool", tool) + record("args", current) + record("said", said));
     if (called.isOk() == false) return { decision: "deny", reason: "falló un gancho: " + called.error(), args: current };
     const reply: string = called.value();
     if (reply == "pass") continue;
+    if (reply.startsWith("pass\n")) { if (decision == "pass") reason = rest(reply); continue; }
+    if (reply == "auto") { if (decision == "pass") decision = "auto"; continue; }
     if (reply.startsWith("deny")) return { decision: "deny", reason: rest(reply), args: current };
     if (reply.startsWith("ask")) { decision = "ask"; reason = rest(reply); }
-    else if (reply == "allow") { if (decision == "pass") decision = "allow"; }
+    else if (reply == "allow") { if (decision == "pass" || decision == "auto") decision = "allow"; }
     else if (reply.startsWith("replace\n")) {
       current = rest(reply);
       // Lo permitido era lo de antes.
-      if (decision == "allow") decision = "pass";
+      if (decision == "allow" || decision == "auto") decision = "pass";
     } else return { decision: "deny", reason: "un gancho respondió algo que no se entiende", args: current };
   }
   return { decision: decision, reason: reason, args: current };

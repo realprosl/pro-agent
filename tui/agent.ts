@@ -3,7 +3,8 @@
 import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record, cleanUtf8 } from "../common";
-import { addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
+import process from "estatic:process";
+import { Entry, entries, addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
 import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, modelPath, hasService, contextLimit, compactAt } from "./registry";
 import { runProcess, cancelProcess, watchErrors } from "./proc";
 import { beginTask, endTask, readStep } from "./task";
@@ -507,18 +508,27 @@ function describeCall(): void {
 }
 
 // Qué hacer con la llamada actual: "" ejecutarla, "ask" preguntar, o por qué no se puede.
+// Los últimos mensajes de la persona. A un agente encargado le escribe el modelo.
+function lastSaid(): string {
+  if ((process.env["PRO_AGENT_CHILD"] ?? "").length > 0) return "";
+  return entries.peek().filter((e: Entry): boolean => e.kind == "user").slice(-10).map((e: Entry): string => e.text.peek()).join("\n");
+}
+
 function decide(): string {
   const name: string = callNames[callPos];
-  const verdict: Verdict = checkTool(name, callArgs[callPos]);
+  const verdict: Verdict = checkTool(name, callArgs[callPos], lastSaid());
   callArgs[callPos] = verdict.args;
   describeCall();
   if (verdict.decision == "allow") return "";
+  // Sin nadie delante, lo automático es demasiado: hace falta una regla o --yes.
+  if (verdict.decision == "auto" && unattended == false) return "";
   if (verdict.decision == "deny") return "no permitido: " + verdict.reason;
   const normal: boolean = needsConfirmation(name) && allowed.includes(name) == false;
-  if (verdict.decision == "pass" && normal == false) return "";
+  if ((verdict.decision == "pass" || verdict.decision == "auto") && normal == false) return "";
   if (unattended) return "no permitido: " + (verdict.reason.length > 0 ? verdict.reason + " y " : "") + "nadie puede autorizarlo";
   askReason.set(verdict.reason);
-  const rules = hasService("permission:suggest") ? callService("permission:suggest", record("tool", name) + record("args", callArgs[callPos])) : ok<string, string>(name);
+  // Contra lo que se pregunta siempre no vale recordar nada.
+  const rules = verdict.decision == "ask" ? ok<string, string>("") : hasService("permission:suggest") ? callService("permission:suggest", record("tool", name) + record("args", callArgs[callPos])) : ok<string, string>(name);
   offer.set(rules.isOk() ? rules.value() : "");
   return "ask";
 }

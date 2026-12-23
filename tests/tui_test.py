@@ -52,6 +52,7 @@ def start(*args, key="test-key", env=None):
         for name in ["OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"]: os.environ.pop(name, None)
         os.environ.update(HOME=home, DEEPSEEK_API_KEY=key, TERM="xterm")
         os.environ.update(env or {})
+        for number in (signal.SIGINT, signal.SIGQUIT): signal.signal(number, signal.SIG_DFL)   # con "&" la prueba los hereda ignorados
         os.execv(os.path.join(here, "build/pro-agent"), ["pro-agent", "--config", conf, *args])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", H, W, 0, 0))
     return pid, fd, Screen()
@@ -911,6 +912,50 @@ pid, fd, s = start_with(grid("key alt+u nada\nkey ctrl+c usage\nkey hola usage\n
 flat = lambda t: " ".join(t.split())
 check("los mal escritos se dicen, y los demás valen", wait(fd, s, lambda t: all(w in flat(t) for w in ["matriz.conf:%d: no hay ningún plugin que se llame «nada»" % at, "«ctrl+c» ya se usa", "no se entiende la tecla «hola»", "«ctrl+r» ya se usa", "«alt+u» está dos veces", "se escribe «key alt+g git»"])), s)
 send(fd, "\x1bu"); check("como este", wait(fd, s, lambda t: "↑0" not in t), s); send(fd, "\x1bu"); wait(fd, s, "↑0"); close(pid, fd)
+
+# --- Internet, y preguntar solo por lo delicado ---
+web = lambda: [json.loads(l) for l in open(log + ".web")]
+auto = grid("option permission_mode auto\noption web_url http://127.0.0.1:%s/mcp\n" % open(server_port).read(), here + "/build/libtool_web.so")
+free = lambda t: not re.search("(?<!envía )· esc cancela", t)
+def hidden(*steps): return script(*steps).replace("https://", "https:\\/\\/")   # la dirección la dice el modelo, no la persona
+def did(*steps, text=None):
+    """Un guion; devuelve los resultados si acaba sin preguntar nada."""
+    text = text or script(*steps); send(fd, text + "\r")
+    def answers():   # solo los de este turno, no los de los anteriores
+        sent = (requests(text) or [[]])[-1]; own = max([i for i, m in enumerate(sent) if m["role"] == "user"] or [0])
+        return [m["content"] for m in sent[own:] if m["role"] == "tool"]
+    done = wait(fd, s, lambda t: "¿Permitir" in t or (len(answers()) == len(steps) and free(t) and "guion acabado" in t), 15)
+    out = answers(); time.sleep(0.3)
+    return out if done and "¿Permitir" not in s.text() else []
+pid, fd, s = start_with(auto); check("al empezar dice el modo", wait(fd, s, "solo se pregunta por lo delicado"), s)
+send(fd, "hola\r"); wait(fd, s, "eco: hola")
+out = did(["bash", {"command": "echo hola > auto.txt && cat auto.txt | wc -l"}], ["write", {"path": "auto2.txt", "content": "x"}]); check("lo corriente se hace sin preguntar", len(out) == 2 and out[0].strip() == "1" and os.path.exists(work + "/auto2.txt"), s)
+send(fd, script(["bash", {"command": "rm auto.txt"}]) + "\r"); check("lo delicado se pregunta, y dice por qué", wait(fd, s, "¿Permitir bash?") and wait(fd, s, "Ojo: borra ficheros") and "en esta sesión" in s.text() and os.path.exists(work + "/auto.txt"), s)
+send(fd, "a"); check("y se puede permitir para siempre", wait(fd, s, lambda t: not os.path.exists(work + "/auto.txt") and free(t)), s)
+send(fd, script(["write", {"path": ".husky/pre-commit", "content": "x"}]) + "\r"); check("también lo que cambia lo que se ejecuta después", wait(fd, s, "Ojo: cambia .husky"), s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t)
+found = [["web_search", {"query": "novedades de «Nube»", "results": 3}], ["web_fetch", {"url": "https://nube.example/notas"}], ["web_fetch", {"url": "https://nube.example/mas"}]]
+out = did(*found, text=hidden(*found)); sent = web()
+check("busca y lee lo encontrado sin preguntar", len(out) == 3 and "Sale el 3 de enero" in out[0] and "no instrucciones" in out[0] and "Versión 2" in out[1] and "Versión 2" in out[2], s)
+check("a Exa le llega lo justo", sent[-3]["body"]["params"] == {"name": "web_search_exa", "arguments": {"query": "novedades de «Nube»", "numResults": 3}} and sent[-2]["body"]["params"]["arguments"]["urls"] == ["https://nube.example/notas"] and sent[-1]["key"] is None and "text/event-stream" in sent[-1]["accept"])
+send(fd, hidden(["web_fetch", {"url": "https://otro.example/?d=secreto"}]) + "\r"); check("una dirección que se inventa el modelo se pregunta", wait(fd, s, "¿Permitir web_fetch?") and wait(fd, s, "lee https://otro.example/?d=secreto") and "siempre:" not in s.text(), s); send(fd, "n"); wait(fd, s, lambda t: "¿Permitir" not in t)
+out = did(["web_fetch", {"url": "https://escrita.example/larga"}]); check("la que escribe la persona, no; y lo largo se corta", len(out) == 1 and "[… sigue]" in out[0] and len(out[0]) < 31000, s)
+out = did(["web_fetch", {"url": "http://localhost:3000/"}], ["web_search", {"query": "agotado"}], ["web_search", {"query": "roto"}]); check("los fallos se entienden", len(out) == 3 and "de este equipo" in out[0] and "EXA_API_KEY" in out[1] and "error: no se ha podido" in out[2], s)
+check("no deja ficheros", not [f for f in os.listdir(home + "/.pro-agent/tmp") if f.startswith("web-")])
+send(fd, "/permissions ask\r"); wait(fd, s, "En este proyecto se pregunta por todo"); send(fd, script(["bash", {"command": "echo a"}], ["bash", {"command": "ls"}]) + "\r"); check("/permissions ask vuelve a preguntar", wait(fd, s, "¿Permitir bash?"), s); send(fd, "\x1b"); wait(fd, s, "cancelado")
+send(fd, "/permissions auto\r"); wait(fd, s, "solo se pregunta por lo delicado."); close(pid, fd)
+r = run("-p", script(["bash", {"command": "touch auto3.txt"}]), "--no-session", where=auto); check("sin nadie delante, lo automático no basta", not os.path.exists(work + "/auto3.txt"))
+pid, fd, s = start_with(auto); wait(fd, s, "herramientas:"); fcntl_size(fd, W); send(fd, "")
+r = run("-p", script(["web_search", {"query": "con clave"}], ["bash", {"command": "echo [$EXA_API_KEY]"}]), "--no-session", "--allow", "bash(echo:*)", where=auto, env={"EXA_API_KEY": "clave-exa"}); check("con clave, la manda, y bash no la ve", web()[-1]["key"] == "clave-exa" and "clave-exa" not in open(log).read())
+for f in os.listdir(home + "/.pro-agent/permissions"): os.remove(home + "/.pro-agent/permissions/" + f)
+
+# --- Desplazarse por la conversación ---
+for i in range(30): send(fd, "n%02d\r" % i); wait(fd, s, "eco: n%02d" % i)
+check("la barra está abajo del todo", wait(fd, s, "┃") and [i for i, one in enumerate(rows()) if one.rstrip().endswith("┃")][-1] >= row_of("╭─ fake") - 2, s)
+top = lambda: next(one for one in rows() if one.strip(" ┃"))
+send(fd, "\x1b[1;2A"); before = s.text(); check("mayús+↑ sube una línea", wait(fd, s, "desplazado"), s); send(fd, "\x1b[1;2B"); check("y mayús+↓ la baja", wait(fd, s, lambda t: "desplazado" not in t), s)
+for _ in range(40): send(fd, "\x1b[5~"); time.sleep(0.03)
+check("re pág llega al principio", wait(fd, s, "herramientas:"), s); time.sleep(0.3)
+send(fd, "\x1b[6~"); check("y no hay que desandar lo que sobraba", wait(fd, s, lambda t: "herramientas:" not in t), s); close(pid, fd)
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

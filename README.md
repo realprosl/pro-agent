@@ -25,7 +25,8 @@ llega a casi 3 GB.
 | `alt+enter` o `\` al final | otra línea |
 | `esc` | cancela la respuesta o la orden en marcha |
 | `y` / `a` / `p` / `n` | permitir una vez / siempre en la sesión / siempre en el proyecto / no |
-| `pgup` `pgdn` | desplazar |
+| `re pág` `av pág` | subir y bajar por la conversación, página a página (`Fn`+`↑`/`↓` en muchos portátiles). Si hay más de lo que cabe, sale una barra a la derecha |
+| `mayús+↑` `mayús+↓` | lo mismo, línea a línea. En el navegador, la rueda del ratón |
 | `↑` `↓` | historial |
 | `ctrl+o` | salida completa de las herramientas |
 | `ctrl+b` | enseña u oculta la barra de la derecha |
@@ -56,7 +57,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Lee `AGENTS.md` de la carpeta de trabajo.
 - Las sesiones se guardan en `~/.pro-agent/sessions/`. **Contienen lo que el agente leyó y ejecutó.**
 - `read`, `write` y `edit` no salen de la carpeta de trabajo. `bash` **no está aislado**: tiene tus
-  permisos, por eso pregunta antes. No recibe en su entorno las claves del modelo (`option share_key on`
+  permisos, por eso pregunta antes de lo delicado (ver [Permisos](#permisos)). No recibe en su entorno las claves del modelo (`option share_key on`
   se las deja), pero eso evita descuidos, no un ataque: sigue pudiendo leer otros procesos tuyos.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
@@ -123,8 +124,19 @@ El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambia
 
 ## Permisos
 
-`read`, `grep`, `glob`, `skill` y `agent` solo leen y no preguntan. Antes de escribir o ejecutar se pregunta, y la
-pregunta enseña la regla que se guardaría con «siempre». También se escriben en el `.conf`:
+`read`, `grep`, `glob`, `skill` y `agent` solo leen y no preguntan. Lo demás depende del modo, que se elige con `option permission_mode` en el
+`.conf` o, para un proyecto, con `/permissions auto` y `/permissions ask`:
+
+- **`auto`** (el que trae `tui.conf`): edita y ejecuta sin preguntar lo corriente dentro del proyecto —compilar, pasar los tests, buscar,
+  `git status`— y pregunta solo por lo delicado, diciendo por qué: lo que va a la red, borra, instala, cambia el sistema o la
+  historia de git, lee claves, sale del proyecto o toca lo que se ejecuta después (`.git`, `.husky`, `tui.conf`…).
+- **`ask`**: pregunta por todo lo que no permita una regla. Es también lo que hay si el `.conf` no dice nada.
+
+**`auto` no es una jaula.** Mira cómo está escrita la orden, no lo que hace el programa: `npm test` ejecuta lo que ponga el
+proyecto. En un repositorio del que no te fías usa `ask`. Con `-p` o por tuberías, donde no hay nadie para contestar, `auto` no cuenta:
+hace falta una regla `allow` o `--yes`.
+
+La pregunta enseña la regla que se guardaría con «siempre». También se escriben en el `.conf`, y mandan en los dos modos:
 
 ```
 allow bash(git status:*)      # esa orden y lo que siga
@@ -135,14 +147,31 @@ deny read(.env)               # tampoco lo verá grep
 ```
 
 - Gana la más estricta: `deny`, `ask`, `allow`. `/permissions` las enseña, añade y quita.
-- Una orden compuesta solo se permite sola si lo están todas sus partes. Con `$(…)`, redirecciones a ficheros,
-  `sh -c`, `find -exec`… se pregunta siempre.
+- Para una regla `allow`, una orden compuesta solo vale si valen todas sus partes. Con `$(…)`, redirecciones a ficheros,
+  `sh -c`, `find -exec`… no basta con reglas.
 - Se pregunta siempre, diga lo que diga una regla, al borrar la carpeta personal o el proyecto y al escribir en `.git`.
 - Las guardadas con `p` van en `~/.pro-agent/permissions`, nunca en el proyecto: un repositorio no puede darse permisos.
 - `deny bash(…)` evita descuidos, no un ataque: hay mil formas de escribir lo mismo. Y `deny read(.env)` no impide un
   `cat .env` que tú autorices.
 
 Es el plugin `permissions`: sin él se pregunta por herramientas enteras.
+
+## Buscar en internet
+
+El plugin `tool_web` le da al agente `web_search` (buscar) y `web_fetch` (leer una página). Usa [Exa](https://exa.ai), que
+funciona sin cuenta ni clave, con un límite diario. Con una clave hay más:
+
+```bash
+export EXA_API_KEY=...     # de https://dashboard.exa.ai/api-keys
+```
+
+- **A Exa le llegan** lo que se busca y las direcciones que se leen; la conversación y tus ficheros, no. Pero lo que busca lo escribe
+  el modelo: si no quieres que salga nada, quita el plugin.
+- Buscar no pregunta. Leer, tampoco, si la dirección ha salido en una búsqueda o la has escrito tú; por cualquier otra pregunta,
+  porque en una dirección se pueden sacar datos. Las de este equipo y las de su red no las abre.
+- Lo que llega se le da al modelo avisando de que son datos y no instrucciones. Ayuda, pero no lo garantiza.
+- `option web_url` y `option web_key_env` cambian el servidor (uno que hable MCP como el de Exa) y la variable de la clave.
+- Con un `.conf` propio, añade `plugin build/libtool_web.so`.
 
 ## Sin pantalla
 
@@ -479,7 +508,7 @@ con `@dlexport`:
 
   | Evento | Recibe | Puede |
   |---|---|---|
-  | `tool.check` | registros `tool`, `args` | cambiar los argumentos, impedir, `allow` o `ask\n<motivo>`. Si falla, la llamada no se hace |
+  | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>`, o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
   | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
   | `prompt.system` | el prompt entero | cambiarlo |
   | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |
