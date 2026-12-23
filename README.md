@@ -403,7 +403,7 @@ con `@dlexport`:
   Cómo se ve la lista es la **vista** de `complete:list`, también de `plugins/complete.ts` y también cambiable, aparte de lo demás: `plugin_view`
   recibe `terminal` o `html`, el tamaño, la marcada y un registro `item` por opción, y devuelve lo pintado: `item` (`<cuál>\n<contenido>`, se puede
   pulsar) o `line`. Con easy-ui, `paintList` de `panel.ts` hace casi todo; en HTML, escapa los textos con `escapeHtml`. Si no hay vista
-  en HTML se usa la del terminal y, sin ninguna, una lista sencilla. Las teclas las atiende el núcleo.
+  en HTML se usa la del terminal. Sin ningún plugin que ofrezca `complete:list` no hay autocompletado de nada. Las teclas las atiende el núcleo.
   Ver `tui/completion.ts` y, de ejemplo, `plugins/models.ts`, `plugins/skills.ts` y `plugins/attach.ts`.
 - `command:<nombre>` atiende la orden `/<nombre>`: recibe registros (`args` y, tras un `exec`, `result`) y
   responde `done\n<texto>`, `send\n<mensaje para el modelo>`, `attach\n<registros>`, `open\n<nombre>` (una ventana suya), `choose\n<título>\n<registros option>` (una lista para elegir; ver

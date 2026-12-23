@@ -7,11 +7,9 @@ import { Transcript, parseTranscript, record } from "../../common";
 import { completionView } from "../registry";
 import { useMainWidth } from "../subagents";
 import { cleanBuffer } from "../wrap";
-import { Option } from "../choice";
 import { Suggestion, acceptAt, complete, markedAt, suggestions } from "../completion";
 import { draft } from "../ui";
 import { clase, enWeb } from "../estilos";
-import { Opciones } from "./eleccion";
 
 const once: string[] = [];
 
@@ -36,9 +34,7 @@ export function Sugerencias(send: (text: string) => void): View {
   if (html.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...pieces(html, press, (text: string): View => rawElement("div", "", "", once, text)));
   const lines: Transcript = read(completionView("terminal", payload));
   if (lines.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...pieces(lines, press, (text: string): View => Lines(cleanBuffer(text).split("\n").map((one: string): string => fitWidth(one, width)))).slice(0, room));
-  // Sin nadie que la pinte, la lista de elegir.
-  return Column({ width: FILL, style: clase("sugerencias") },
-    Opciones(all.map((s: Suggestion): Option => ({ label: s.label, command: s.text, detail: s.detail })), marked, room - 1, (at: number, command: string): void => press(at)));
+  return Empty();
 }
 
 function read(reply: string): Transcript {

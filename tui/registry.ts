@@ -111,7 +111,10 @@ export function completions(payload: string): string[] {
   return out;
 }
 
-/** Cómo se enseña eso (la vista de "complete:list"), o "" si nadie lo pinta. También vale el último. */
+/** ¿Hay quien enseñe la lista? Sin él no hay autocompletado, tampoco el de los demás plugins. */
+export function hasCompletionView(): boolean { return plugins.some((p: Plugin): boolean => p.services.includes("complete:list")); }
+
+/** Cómo se enseña eso (la vista de "complete:list"). También vale el último. */
 export function completionView(surface: string, payload: string): string {
   const last: Plugin[] = plugins.filter((p: Plugin): boolean => p.services.includes("complete:list")).slice(-1);
   return last.map((p: Plugin): string => pluginView(p.handle, surface, "complete:list", payload)).join("");

@@ -798,7 +798,7 @@ if os.environ.get("HOLA"):
     send(fd, "/plugin unload otra-vista\r"); wait(fd, s, "otra-vista: descargado"); send(fd, "/mod"); check("al quitarla vuelve la de antes", wait(fd, s, "› /model ") and "tab completa" in s.text(), s); send(fd, "\x7f" * 4)
 send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "/tools" not in t.split("╭")[-2]), s)
 send(fd, "ls\r"); check("y las órdenes siguen", wait(fd, s, "herramientas: read"), s)
-send(fd, "@doc"); check("sin vista, los demás siguen con una sencilla", wait(fd, s, "› docs/") and "enter elige" not in s.text(), s)
+send(fd, "mira @doc"); check("tampoco para lo de los demás plugins", wait(fd, s, lambda t: "mira @doc" in last(t) and "› docs/" not in t and "carpeta" not in t.split("╭")[-2][-200:]), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models"); shutil.rmtree(home + "/.pro-agent/skills"); shutil.rmtree(work + "/docs"); os.remove(work + "/.oculto")
 
 # --- Varios plugins de modelo a la vez ---

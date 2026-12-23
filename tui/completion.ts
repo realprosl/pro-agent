@@ -14,7 +14,7 @@
 import { signal } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
 import { above, draft } from "./ui";
-import { commandDetail, commandNames, completions, pluginModels, pluginsVersion, savedModel } from "./registry";
+import { commandDetail, commandNames, completions, hasCompletionView, pluginModels, pluginsVersion, savedModel } from "./registry";
 
 export interface Suggestion { label: string; text: string; detail: string; run: boolean; }
 
@@ -71,7 +71,7 @@ function ask(typed: string): Suggestion[] {
 
 /** Lo que se ofrece para `typed`. */
 export function suggestions(typed: string): Suggestion[] {
-  if (typed.length == 0 || typed == hidden.get()) return nothing;
+  if (typed.length == 0 || typed == hidden.get() || hasCompletionView() == false) return nothing;
   // Con líneas ya escritas encima, lo que empieza por "/" no es una orden.
   if (typed.startsWith("/") && above.get().length > 0) return nothing;
   return ask(typed);
