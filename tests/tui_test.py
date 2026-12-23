@@ -386,7 +386,7 @@ if hola:
     check("cambia el plugin del modelo en marcha", wait(fd, s, "llm-openai: cargado"), s)
     send(fd, "sigue\r"); check("y la conversación sigue", wait(fd, s, "eco: sigue"), s); time.sleep(1.0)
 send(fd, "/plugin unload llm-openai\r")
-check("no se queda sin modelo", wait(fd, s, "se quedaría sin modelo"), s)
+check("se puede quedar sin modelo, y se ve", wait(fd, s, "sin modelo"), s)
 send(fd, "/plugin load %s\r" % conf)
 check("un fichero que no es un plugin no rompe nada", wait(fd, s, "dlopen"), s)
 close(pid, fd)
@@ -800,6 +800,40 @@ send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send
 send(fd, "ls\r"); check("y las órdenes siguen", wait(fd, s, "herramientas: read"), s)
 send(fd, "mira @doc"); check("tampoco para lo de los demás plugins", wait(fd, s, lambda t: "mira @doc" in last(t) and "› docs/" not in t and "carpeta" not in t.split("╭")[-2][-200:]), s)
 close(pid, fd); os.remove(home + "/.pro-agent/models"); shutil.rmtree(home + "/.pro-agent/skills"); shutil.rmtree(work + "/docs"); os.remove(work + "/.oculto")
+
+# --- El gestor de plugins ---
+gestor = os.path.join(home, "gestor.conf")
+with open(gestor, "w") as f: f.write(open(conf).read() + "plugin %s/build/libmanager.so\n" % here)
+def start_with(path):
+    global conf
+    old, conf = conf, path
+    try: return start()
+    finally: conf = old
+def cli(*args): return subprocess.run([here + "/build/pro-agent", "--config", gestor, *args], cwd=work, env=dict(os.environ, HOME=home, DEEPSEEK_API_KEY="x"), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+off = home + "/.pro-agent/plugins.off"
+pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
+foot = lambda t: t.split("╰")[-1]
+check("el botón está al pie", wait(fd, s, lambda t: "plugins" in foot(t)), s)
+send(fd, "\t"); check("se llega con el tabulador", wait(fd, s, lambda t: "▐ plugins ▌" in foot(t)), s)
+send(fd, "\r"); check("y al pulsarlo sale la ventana con los plugins", wait(fd, s, "puestos ·") and "[✓] complete" in s.text() and "esc cierra" in s.text(), s)
+send(fd, "\x1b[B"); wait(fd, s, "› [✓] complete"); send(fd, " "); check("espacio quita el marcado", wait(fd, s, "[ ] complete"), s)
+send(fd, "\x1b"); check("esc la cierra", wait(fd, s, lambda t: "puestos ·" not in t and "complete: quitado" in t), s)
+send(fd, "\x1b[Z"); send(fd, "/mod"); check("y al escribir ya no sale nada", wait(fd, s, lambda t: "/mod" in t.split("╭")[-1] and "modelos guardados" not in t), s); send(fd, "\x7f" * 4)
+send(fd, "\x10"); check("ctrl+p también la abre", wait(fd, s, "[ ] complete"), s)
+send(fd, "\r"); check("y enter lo vuelve a poner", wait(fd, s, "[✓] complete"), s)
+send(fd, " "); wait(fd, s, "[ ] complete"); send(fd, "\x1b"); close(pid, fd)
+check("se acuerda de lo quitado", "complete" in open(off).read())
+r = cli("--plugins"); check("--plugins los enseña", r.returncode == 0 and "[ ] complete" in r.stdout and "[✓] manager" in r.stdout)
+pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:"); send(fd, "/mod"); check("y la próxima vez sigue quitado", wait(fd, s, lambda t: "/mod" in t.split("╭")[-1] and "modelos guardados" not in t), s); send(fd, "\x7f" * 4)
+send(fd, "/plugin on complete\r"); wait(fd, s, "complete: puesto"); send(fd, "/mod"); check("/plugin on lo pone", wait(fd, s, "› /model "), s); send(fd, "\x7f" * 4)
+send(fd, "/plugin off llm-openai\r"); check("se puede quitar hasta el modelo", wait(fd, s, "llm-openai: quitado") and wait(fd, s, "sin modelo"), s)
+send(fd, "hola\r"); check("y entonces dice qué falta", wait(fd, s, "ningún plugin ofrece llm:request"), s)
+send(fd, "/plugin off manager\r"); check("y el propio gestor: se va con su botón", wait(fd, s, lambda t: "manager: quitado" in t and "plugins" not in foot(t)), s); close(pid, fd)
+r = cli("-p", "hola"); check("-p sin modelo falla y lo dice", r.returncode != 0 and "ningún plugin ofrece un modelo" in r.stderr)
+r = cli("--on", "manager"); q = cli("--on", "llm-openai"); check("desde fuera se vuelve a poner", "manager: puesto" in r.stdout and "llm-openai: puesto" in q.stdout and open(off).read() == "", type("S",(),{"text":lambda self: repr((r.stdout, r.stderr, q.stdout, q.stderr, open(off).read()))})())
+cli("--off", "permissions"); pid, fd, s = start_with(gestor); wait(fd, s, "herramientas:")
+send(fd, "crea\r"); check("sin el plugin de permisos se sigue preguntando", wait(fd, s, "¿Permitir write?") and "plugins" not in foot(s.text()), s); close(pid, fd); cli("--on", "permissions")
+r = cli("--on", "nada"); check("y si no existe lo dice", r.returncode == 1 and "nada" in r.stderr)
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

@@ -10,7 +10,7 @@ import { showWindow } from "./panels";
 import { openChoice } from "./choice";
 import { awaitCallback, takeCallback } from "./callback";
 import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
-import { changed } from "./actions";
+import { changed, turn } from "./actions";
 import { refreshSystem } from "./system";
 import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, savedModel, pluginModels } from "./registry";
 
@@ -38,12 +38,13 @@ export function pluginCommand(text: string): void {
     return;
   }
   if (words[0] == "unload" && rest.length > 0) { changed(removePlugin(rest), "descargado"); return; }
+  if ((words[0] == "on" || words[0] == "off") && rest.length > 0) { turn(rest, words[0] == "on"); return; }
   if (words[0] == "install") { installPlugin(words.slice(1).join(" ")); return; }
   if (words[0] == "confirm") { confirmInstall(); return; }
   if (words[0] == "discard") { discardInstall(); return; }
   if (words[0] == "update" && rest.length > 0) { updatePlugin(rest); return; }
   if (words[0] == "remove" && rest.length > 0) { uninstallPlugin(rest); return; }
-  addEntry("error", "uso: /plugin · /plugin install usuario/repo [nombre] · /plugin update nombre · /plugin remove nombre\n/plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
+  addEntry("error", "uso: /plugin · /plugin on nombre · /plugin off nombre · /plugin install usuario/repo [nombre] · /plugin update nombre · /plugin remove nombre\n/plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
 }
 
 export function hasCommand(name: string): boolean { return hasService("command:" + name); }

@@ -8,18 +8,20 @@
 //   insert   texto para la entrada        send   mensaje para el modelo
 //   refresh  "<nombre>": vuelve a pintar ese panel suyo (ver panels.ts)
 //   open / close  "<nombre>": abre o cierra esa ventana suya
+//   on / off  "<nombre>": pone o quita un plugin, y se acuerda
 //   notice / error   un aviso
 //
 // Cada línea que escribe un proceso llega al servicio event:<nombre> como "line\\n<texto>",
 // y al acabar, "exit\\n<errores>". La respuesta son más registros.
 import { parseTranscript } from "../common";
-import { callService, hasService, pluginPathOf, reapplyModel, servicesOf } from "./registry";
+import { callService, hasService, pluginPathOf, reapplyModel, servicesOf, switchPlugin } from "./registry";
 import { startWorker, stopWorker, workerNames } from "./workers";
 import { subagentProgram } from "./subagent";
 import { addEntry } from "./state";
 import { refreshSystem } from "./system";
 import { submit } from "./agent";
 import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
+import { refreshButtons } from "./buttons";
 import { insertText, activity } from "./ui";
 
 export function perform(records: string): void {
@@ -40,11 +42,23 @@ export function perform(records: string): void {
     else if (kind == "refresh") refreshPanel(name);
     else if (kind == "open") showWindow(name);
     else if (kind == "close") closeWindow(name);
+    else if (kind == "on" || kind == "off") turns.push(kind + "\n" + name);
     else if (kind == "status") activity.set(value);
     else if (kind == "insert") insertText(value);
     else if (kind == "send") submit(value, []);
     else addEntry(kind == "error" ? "error" : "info", value);
   }
+}
+
+/** Pone o quita un plugin en marcha. */
+export function turn(name: string, on: boolean): void { changed(switchPlugin(name, on), on ? "puesto" : "quitado"); }
+
+// Los que ha pedido un plugin. Se hace después, desde main.ts: puede que se quite a sí mismo.
+let turns: string[] = [];
+export function doTurns(): void {
+  const now: string[] = turns;
+  turns = [];
+  for (const one of now) turn(one.split("\n")[1], one.startsWith("on\n"));
 }
 
 function told(name: string, event: string): void { ask("event:" + name, event); }
@@ -69,6 +83,7 @@ export function bootPlugins(names: string[]): void {
 export function changed(result: Result<string, string>, what: string): void {
   if (result.isOk() == false) { addEntry("error", result.error()); return; }
   syncPanels();
+  refreshButtons();
   const problem: string = reapplyModel();
   refreshSystem();
   addEntry("info", `${result.value()}: ${what}`);

@@ -25,6 +25,8 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `event:<nombre>` | un proceso suyo escribe una línea (`line\n<texto>`) o acaba (`exit\n<errores>`) | registros |
 | `complete:<nombre>` | con cada letra que se escribe; la carga lleva el registro `text` | registros `option` o `run` con `<etiqueta>\n<la línea entera>\n<detalle>` |
 | `complete:list` | pintar la lista de lo que se ofrece. No es `plugin_call`: es su `plugin_view` | registros `item` (`<cuál>\n<lo pintado>`) y `line`; ver `paintList` en `panel.ts` |
+| `button:<nombre>` | un botón al pie, al que se llega con el tabulador. Con la carga vacía, lo que pone; con `press`, qué hace | el texto, o registros (`open` abre su ventana) |
+| `plugins:<nombre>` | cada vez que se pone o se quita un plugin; la carga son registros `on` y `off` con `<nombre>\n<para qué sirve>` | nada |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
 Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,
@@ -40,6 +42,7 @@ Los registros se hacen con `record(tipo, texto)` y se concatenan:
 - `run` con `<nombre>\n<orden de shell>`: lanza un proceso en segundo plano; lo que escriba llega a `event:<nombre>`.
 - `refresh` con `<nombre>`: vuelve a pintar ese panel. `open` y `close`: su ventana.
 - `insert` (texto en la entrada), `send` (mensaje para el modelo), `status` (texto corto de estado), `notice`, `error`.
+- `on` y `off` con `<nombre>`: pone o quita ese plugin.
 
 ## Reglas
 

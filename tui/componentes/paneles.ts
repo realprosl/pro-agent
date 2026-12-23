@@ -1,10 +1,12 @@
 // Los paneles de los plugins: el borde y el sitio los pone el core; lo de dentro, el plugin.
-import { Key, View, component, useEffect, useFocus, useScreenSize, FILL, Box, Column, Lines, Modal, Empty } from "easy-ui/ui";
+import { Key, View, component, useEffect, useFocus, useScreenSize, FILL, Box, Column, Lines, Modal, Empty, Button, Text } from "easy-ui/ui";
 import { phase } from "../agent";
 import { perform } from "../actions";
-import { enWeb } from "../estilos";
+import { clase, enWeb } from "../estilos";
+import { Transcript } from "../../common";
+import { Html, Piezas, readPieces } from "./piezas";
 import { hasTerminal } from "../ui";
-import { Panel, panels, layoutPanels, windowPanels, closeWindow, typeInWindow } from "../panels";
+import { Panel, panels, layoutPanels, windowPanels, closeWindow, typeInWindow, pressInWindow, windowHtml } from "../panels";
 import { barWidth, subagents, useMainWidth } from "../subagents";
 
 export function Paneles(place: string): View {
@@ -34,7 +36,17 @@ function Contenido(panel: Panel): View {
     if (asked.length > 0) perform(asked);
     return true;
   });
-  return Lines(panel.lines.get());
+  const lines: string[] = panel.lines.get();
+  const html: Transcript = enWeb() ? readPieces(windowHtml(panel)) : new Transcript();
+  if (html.roles.length == 0) return Lines(lines);
+  const press = (at: number): void => {
+    const asked: string = pressInWindow(at);
+    if (asked.length > 0) perform(asked);
+  };
+  // En un móvil no hay tecla esc.
+  return Column({ width: FILL, style: clase("ventana") },
+    Column({ width: FILL, style: clase("piezas") }, ...Piezas(html, press, Html)),
+    Button({ ghost: true, onPress: () => { closeWindow(""); } }, Text("cerrar")));
 }
 
 // Reparte el sitio cuando cambia algo de lo que depende. No pinta nada. Un panel tiene un solo

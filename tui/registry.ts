@@ -1,10 +1,11 @@
 // Configuración y plugins: qué servicio atiende cada librería.
-import { existsSync, readFileSync, readdirSync } from "estatic:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "estatic:fs";
+import process from "estatic:process";
 import { dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-ui/ui";
 import { line } from "../views";
-import { option } from "../common";
+import { option, record } from "../common";
 import { pluginsFolder } from "../paths";
 import { clearQuotas } from "./usage";
 import { loadPlugin, unloadPlugin, pluginDescribe, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
@@ -185,6 +186,7 @@ export function hiddenVariables(): string[] {
 
 /** El modelo en uso, como se enseña: "deepseek-flash", o "rápido (deepseek-flash)" si está guardado con otro nombre. */
 export const modelName = signal<string>("?");
+const noModel: string = "sin modelo";
 
 // Lo elegido, en orden: un modelo guardado (con sus ajustes) y, encima, un nombre suelto,
 // que solo cambia el modelo y sigue con el mismo proveedor. `plugin` es el del modelo, si se
@@ -250,7 +252,7 @@ function applyTo(choice: Choice): Result<string, string> {
 // nombre que le da el proveedor. "" deja el que hay. Devuelve cómo se enseña el que queda.
 export function selectModel(name: string): Result<string, string> {
   if (name.length == 0) {
-    if (modelName.peek() == "?") return applyModel({ name: "", settings: "", plugin: "" });
+    if (modelName.peek() == "?" || modelName.peek() == noModel) return applyModel({ name: "", settings: "", plugin: "" });
     return ok(modelName.peek());
   }
   const found = hasService("model:find") ? callService("model:find", name) : ok<string, string>("");
@@ -266,6 +268,7 @@ export function selectModel(name: string): Result<string, string> {
 // Tras cambiar un plugin, el del modelo puede ser otro o empezar de cero: se le vuelve a
 // pasar lo elegido. Si no lo admite, se sigue con el suyo; devuelve por qué, o "".
 export function reapplyModel(): string {
+  if (hasModel() == false) { modelName.set(noModel); return "no hay ningún plugin de modelo: sin él no se puede hablar con el agente"; }
   useModelPlugin("");
   applyModel({ name: "", settings: "", plugin: "" });
   for (let i = 0; i < chosen.length; i++) {
@@ -321,13 +324,11 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
     placed = true;
   }
   if (placed == false) next.push(fresh);
-  if (starting == false && missingModel(next)) {
-    unloadPlugin(fresh.handle);
-    return err<string>("el agente se quedaría sin modelo");
-  }
   plugins = next;
   version = version + 1;
   for (const plugin of old) unloadPlugin(plugin.handle);
+  // Cargarlo a mano es volver a ponerlo.
+  if (starting == false) forgetOff(path);
   return ok(fresh.name);
 }
 
@@ -364,12 +365,76 @@ export function pluginPath(name: string): string {
 export function removePlugin(name: string): Result<string, string> {
   const next: Plugin[] = plugins.filter((p: Plugin): boolean => p.name != name);
   if (next.length == plugins.length) return err<string>("no hay ningún plugin " + name);
-  if (missingModel(next)) return err<string>("el agente se quedaría sin modelo; para cambiarlo usa /plugin load ruta --replace");
   const old: Plugin[] = plugins.filter((p: Plugin): boolean => p.name == name);
   plugins = next;
   version = version + 1;
   for (const plugin of old) unloadPlugin(plugin.handle);
   return ok(name);
+}
+
+/** Se ha borrado: ya no hay nada que volver a poner. */
+export function forgetPlugin(path: string): void { forgetOff(path); }
+
+/** ¿Hay un modelo con el que hablar? */
+export function hasModel(): boolean { return missingModel(plugins) == false; }
+
+// --- Puestos y quitados ---
+//
+// Quitar un plugin es dejar de cargarlo, también la próxima vez. Se apuntan en
+// ~/.pro-agent/plugins.off, "ruta\tnombre\tdetalle": con eso se pueden enseñar sin cargarlos.
+
+function offFile(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/plugins.off"; }
+function offRows(): string[] {
+  const read = readFileSync(offFile());
+  return read.isOk() ? read.value().split("\n").filter((row: string): boolean => row.split("\t").length == 3) : [];
+}
+function saveOff(rows: string[]): boolean {
+  mkdirSync(dirname(offFile()), { recursive: true });
+  return writeFileSync(offFile(), rows.map((row: string): string => row + "\n").join("")).isOk();
+}
+function isOff(path: string): boolean { return offRows().some((row: string): boolean => row.startsWith(path + "\t")); }
+function forgetOff(path: string): void { if (isOff(path)) saveOff(offRows().filter((row: string): boolean => row.startsWith(path + "\t") == false)); }
+
+// Para qué sirve, en una línea: lo primero que cuente de sus servicios.
+function detailOf(plugin: constRef<Plugin>): string {
+  for (const row of pluginDescribe(plugin.handle).split("\n")) {
+    const at: number = row.indexOf(": ");
+    if (at > 0) return row.substring(at + 2).replaceAll("\t", " ");
+  }
+  return plugin.services.join(", ");
+}
+
+/** Todos, puestos y quitados: "on" u "off", nombre y para qué sirve, separados por tabuladores. */
+export function pluginCatalog(): string[] {
+  const off: string[] = offRows().filter((row: string): boolean => existsSync(row.split("\t")[0]) && pluginAt(row.split("\t")[0]).length == 0);
+  const all: string[] = [...plugins.map((p: Plugin): string => "on\t" + p.name + "\t" + detailOf(p)), ...off.map((row: string): string => "off\t" + row.split("\t").slice(1).join("\t"))];
+  const name = (row: string): string => row.split("\t")[1];
+  all.sort((a: string, b: string): number => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
+  return all;
+}
+
+/** Se lo cuenta a los plugins que quieran saberlo (servicios "plugins:…"): registros on y off, "nombre\ndetalle". */
+export function tellCatalog(): void {
+  const names: string[] = servicesOf("plugins:");
+  if (names.length == 0) return;
+  const payload: string = pluginCatalog().map((row: string): string => {
+    const parts: string[] = row.split("\t");
+    return record(parts[0], parts[1] + "\n" + parts[2]);
+  }).join("");
+  for (const name of names) callService("plugins:" + name, payload);
+}
+
+/** Pone o quita un plugin, y se acuerda. */
+export function switchPlugin(name: string, on: boolean): Result<string, string> {
+  if (on) {
+    if (pluginPath(name).length > 0) return err<string>(name + " ya está puesto");
+    for (const row of offRows()) { if (row.split("\t")[1] == name) return addPlugin(row.split("\t")[0], false, false); }
+    return err<string>("no hay ningún plugin quitado que se llame " + name);
+  }
+  const rows: string[] = plugins.filter((p: Plugin): boolean => p.name == name).map((p: Plugin): string => p.path + "\t" + name + "\t" + detailOf(p));
+  if (rows.length == 0) return err<string>("no hay ningún plugin puesto que se llame " + name);
+  if (saveOff([...offRows().filter((row: string): boolean => row.split("\t")[0] != rows[0].split("\t")[0]), rows[0]]) == false) return err<string>("no se puede escribir en " + offFile());
+  return removePlugin(name);
 }
 
 export function pluginList(): string {
@@ -393,10 +458,10 @@ export function loadConfig(path: string, extra: string): Result<boolean, string>
   if (read.isOk() == false) return err<boolean>(read.error());
   options = options + extra;
   for (const pluginPath of read.value()) {
+    if (isOff(pluginPath)) continue;
     const added = addPlugin(pluginPath, false, true);
     if (added.isOk() == false) return err<boolean>(added.error());
   }
-  if (missingModel(plugins)) return err<boolean>("ningún plugin ofrece un modelo en streaming (llm:request y llm:event)");
   return ok(true);
 }
 
@@ -409,7 +474,7 @@ export function loadInstalled(): string[] {
   names.sort();
   for (const name of names) {
     const path: string = pluginsFolder() + "/" + name + "/plugin.so";
-    if (existsSync(path) == false) continue;
+    if (existsSync(path) == false || isOff(path)) continue;
     const added = addPlugin(path, false, true);
     if (added.isOk() == false) problems.push(`no se carga el plugin ${name}: ${added.error()} (/plugin update ${name} o /plugin remove ${name})`);
   }

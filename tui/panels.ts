@@ -4,6 +4,9 @@
 // solo se ve cuando el plugin la abre, y entonces recibe las teclas ("key=…" al final de la
 // carga). Escape la cierra siempre.
 //
+// En el navegador, si el plugin tiene vista "html" para su ventana se usa esa: registros item
+// ("<cuál>\n<html>") y line. Al pulsar uno le llega "press=<cuál>", como una tecla.
+//
 // El tamaño lo pone el core, que es quien sabe qué más hay en la pantalla: le pasa
 // "width=…\nheight=…" (el alto, como mucho) y el plugin devuelve registros title y buffer,
 // las líneas ya pintadas. Sin líneas, el panel no se ve. Se le vuelve a pedir cuando cambia
@@ -11,7 +14,7 @@
 import { Key, Signal, signal } from "easy-ui/ui";
 import { fitWidth, visibleWidth } from "easy-ui/lib/ansi";
 import { parseTranscript, record } from "../common";
-import { callService, panelOption, servicesOf } from "./registry";
+import { callService, panelOption, pluginViewOf, servicesOf, tellCatalog } from "./registry";
 import { cleanBuffer } from "./wrap";
 
 export interface Panel {
@@ -49,17 +52,18 @@ function create(service: string): Panel {
 
 // Al arrancar y cada vez que se pone o se quita un plugin.
 export function syncPanels(): void {
+  tellCatalog();
   const found: Panel[] = servicesOf("panel:").map(create);
   panels.set(found.filter((p: Panel): boolean => p.place == "right" || p.place == "bottom" || p.place == "float"));
   if (windowPanels().length == 0) openWindow.set("");
 }
 
-// `key` es una tecla tal como llega del terminal, o "". Devuelve los registros que no son del
+// `extra` es "key=<una tecla tal como llega del terminal>", "press=<cuál>" o "". Devuelve los registros que no son del
 // dibujo: lo que el plugin pide que se haga.
-function paint(panel: Panel, key: string): string {
+function paint(panel: Panel, extra: string): string {
   const room: Room = panel.place == "right" ? right : panel.place == "bottom" ? bottom : float;
   if (room.width < 10 || room.height < 1) { panel.rows.set(0); return ""; }
-  const reply = callService(panel.service, `width=${room.width}\nheight=${room.height}` + (key.length > 0 ? "\nkey=" + key : ""));
+  const reply = callService(panel.service, `width=${room.width}\nheight=${room.height}` + (extra.length > 0 ? "\n" + extra : ""));
   let others: string = "";
   const parsed = parseTranscript(reply.isOk() ? reply.value() : "");
   const kinds: string[] = parsed.isOk() ? parsed.value().roles : [];
@@ -117,8 +121,17 @@ export function closeWindow(name: string): void { if (name.length == 0 || openWi
 export function typeInWindow(key: Key): string {
   const raw: string = rawKey(key);
   const open: Panel[] = panels.peek().filter((p: Panel): boolean => p.place == "float" && p.name == openWindow.peek());
-  return raw.length == 0 || open.length == 0 ? "" : paint(open[0], raw);
+  return raw.length == 0 || open.length == 0 ? "" : paint(open[0], "key=" + raw);
 }
+
+/** Lo mismo al pulsar algo de su vista en HTML. */
+export function pressInWindow(at: number): string {
+  const open: Panel[] = panels.peek().filter((p: Panel): boolean => p.place == "float" && p.name == openWindow.peek());
+  return open.length == 0 ? "" : paint(open[0], "press=" + numberToString(at));
+}
+
+/** La vista en HTML de una ventana, o "". */
+export function windowHtml(panel: Panel): string { return pluginViewOf(panel.service, "html", `width=${float.width}\nheight=${float.height}`); }
 
 const named: string[][] = [["up", "A"], ["down", "B"], ["right", "C"], ["left", "D"], ["home", "H"], ["end", "F"]];
 const numbered: string[][] = [["insert", "2"], ["delete", "3"], ["pageup", "5"], ["pagedown", "6"]];

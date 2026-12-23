@@ -17,7 +17,7 @@ import { addEntry } from "./state";
 import { runTask } from "./agent";
 import { offerChoice } from "./choice";
 import { subagentProgram } from "./subagent";
-import { addPlugin, pluginAt, pluginPath, removePlugin } from "./registry";
+import { addPlugin, forgetPlugin, pluginAt, pluginPath, removePlugin } from "./registry";
 import { changed } from "./actions";
 
 // Lo que espera confirmación.
@@ -198,6 +198,7 @@ export function uninstallPlugin(name: string): void {
   const folder: string = folderOf(name);
   if (folder.length == 0) { addEntry("error", "no está instalado con /plugin install: " + name + " (los demás se quitan de tui.conf)"); return; }
   const loaded: string = pluginAt(folder + "/plugin.so");
+  if (loaded.length == 0) forgetPlugin(folder + "/plugin.so");
   const removed = loaded.length > 0 ? removePlugin(loaded) : ok<string, string>(name);
   if (removed.isOk()) rmSync(folder, { recursive: true });
   changed(removed, "quitado");
