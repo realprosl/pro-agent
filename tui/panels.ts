@@ -28,7 +28,7 @@ export interface Panel {
   rows: Signal<number>;
 }
 
-interface Room { width: number; height: number; }
+export interface Room { width: number; height: number; }
 
 const nothing: Panel[] = [];
 const noLines: string[] = [];
@@ -37,6 +37,16 @@ let nextId: number = 0;
 let right: Room = { width: 0, height: 0 };
 let bottom: Room = { width: 0, height: 0 };
 let float: Room = { width: 0, height: 0 };
+// Con una matriz: qué paneles están en ella y cuánto tienen. Los demás no se ven.
+let gridded: boolean = false;
+let inGrid: string[] = [];
+let gridRooms: Room[] = [];
+const nowhere: Room = { width: 0, height: 0 };
+function roomOf(panel: Panel): Room {
+  if (panel.place == "float") return float;
+  if (gridded) return inGrid.includes(panel.service) ? gridRooms[inGrid.indexOf(panel.service)] : nowhere;
+  return panel.place == "right" ? right : bottom;
+}
 /** El nombre de la ventana abierta, o "". */
 export const openWindow = signal<string>("");
 
@@ -61,7 +71,7 @@ export function syncPanels(): void {
 // `extra` es "key=<una tecla tal como llega del terminal>", "press=<cuál>" o "". Devuelve los registros que no son del
 // dibujo: lo que el plugin pide que se haga.
 function paint(panel: Panel, extra: string): string {
-  const room: Room = panel.place == "right" ? right : panel.place == "bottom" ? bottom : float;
+  const room: Room = roomOf(panel);
   if (room.width < 10 || room.height < 1) { panel.rows.set(0); return ""; }
   const reply = callService(panel.service, `width=${room.width}\nheight=${room.height}` + (extra.length > 0 ? "\n" + extra : ""));
   let others: string = "";
@@ -89,8 +99,20 @@ export function layoutPanels(rightWidth: number, rightHeight: number, bottomWidt
   right = { width: rightWidth, height: rightHeight };
   bottom = { width: bottomWidth, height: bottomHeight };
   float = { width: floatWidth, height: floatHeight };
-  for (const panel of panels.peek()) { if (panel.place != "float" || panel.name == openWindow.peek()) paint(panel, ""); }
+  gridded = false;
+  repaint();
 }
+
+/** Lo mismo con una matriz: `services` son los paneles que tienen sitio en ella. */
+export function layoutGrid(services: string[], rooms: Room[], window: Room): void {
+  inGrid = services;
+  gridRooms = rooms;
+  float = window;
+  gridded = true;
+  repaint();
+}
+
+function repaint(): void { for (const panel of panels.peek()) { if (panel.place != "float" || panel.name == openWindow.peek()) paint(panel, ""); } }
 
 export function refreshPanel(name: string): void {
   for (const panel of panels.peek()) { if (panel.name == name && (panel.place != "float" || openWindow.peek() == name)) paint(panel, ""); }

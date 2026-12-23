@@ -25,7 +25,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `event:<nombre>` | un proceso suyo escribe una línea (`line\n<texto>`) o acaba (`exit\n<errores>`) | registros |
 | `complete:<nombre>` | con cada letra que se escribe; la carga lleva el registro `text` | registros `option` o `run` con `<etiqueta>\n<la línea entera>\n<detalle>` |
 | `complete:list` | pintar la lista de lo que se ofrece. No es `plugin_call`: es su `plugin_view` | registros `item` (`<cuál>\n<lo pintado>`) y `line`; ver `paintList` en `panel.ts` |
-| `button:<nombre>` | un botón al pie, al que se llega con el tabulador. Con la carga vacía, lo que pone; con `press`, qué hace | el texto, o registros (`open` abre su ventana) |
+| `button:<nombre>` | un botón al pie (o donde diga `buttons` en la matriz), al que se llega con el tabulador. Con la carga vacía, lo que pone; con `press`, qué hace | el texto, o registros (`open` abre su ventana) |
 | `plugins:<nombre>` | cada vez que se pone o se quita un plugin; la carga son registros `on` y `off` con `<nombre>\n<para qué sirve>` | nada |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
@@ -66,6 +66,9 @@ se puede pulsar) y `keys` (las teclas que quiere, separadas por espacios). En HT
 
 A su `plugin_call` le llegan esos mismos datos y lo que ha pasado: `key`, `press` (el número pulsado), `raw` (cualquier tecla, solo `view:input`) o
 `send`. Responde con registros: `submit`, `draft`, `above`, `answer` (`<id>\n<y, n, a o p>`), `cancel`, `move`, `choose`… (ver `tui/pieces.ts`) o los de arriba.
+
+Dónde va y cuánto mide lo decide el usuario con una matriz en su `.conf` (ver «Repartir la pantalla» en el README), así que usa siempre `width` y `height`.
+Ahí se le llama por el nombre del plugin.
 
 Se dibuja con cada trozo de respuesta y con cada tecla: si usa easy-ui, compílalo con `--release`.
 

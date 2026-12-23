@@ -1,7 +1,7 @@
 // Configuración y plugins: qué servicio atiende cada librería.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "estatic:fs";
 import process from "estatic:process";
-import { dirname, join, isAbsolute } from "estatic:path";
+import { basename, dirname, join, isAbsolute } from "estatic:path";
 import { parseInt } from "estatic:number";
 import { signal } from "easy-ui/ui";
 import { line } from "../views";
@@ -359,6 +359,14 @@ export function pluginProvidesAt(path: string): string {
   return "";
 }
 
+/** Lo que ofrece un plugin puesto, o nada. */
+export function pluginServices(name: string): string[] {
+  for (const plugin of plugins) { if (plugin.name == name) return plugin.services; }
+  return [];
+}
+
+export function pluginNames(): string[] { return plugins.map((p: Plugin): string => p.name); }
+
 export function pluginPath(name: string): string {
   for (const plugin of plugins) { if (plugin.name == name) return plugin.path; }
   return "";
@@ -483,13 +491,21 @@ export function loadInstalled(): string[] {
   return problems;
 }
 
+// Las líneas de la matriz de la pantalla (columns, row, narrow) y dónde están. Las lee layout.ts.
+let matrix: string[] = [];
+let matrixWhere: string[] = [];
+export function layoutLines(): string[] { return matrix; }
+export function layoutWhere(): string[] { return matrixWhere; }
+
 // Lee las opciones y devuelve los plugins que hay que cargar.
 function readConfig(path: string): Result<string[], string> {
   const text = readFileSync(path);
   if (text.isOk() == false) return err<string[]>("no se puede leer " + path);
   const baseDir: string = dirname(path);
   const paths: string[] = [];
+  let at: number = 0;
   for (const rawLine of text.value().split("\n")) {
+    at = at + 1;
     const line: string = rawLine.trim();
     if (line.length == 0 || line.startsWith("#")) continue;
     const space: number = line.indexOf(" ");
@@ -507,6 +523,9 @@ function readConfig(path: string): Result<string[], string> {
       else if (key == "compact_at") compactPercent = parseInt(value);
       else if (key == "share_key") shareKey = value == "on";
       options = options + key + "=" + value + "\n";
+    } else if (command == "columns" || command == "row" || command == "narrow") {
+      matrix.push(line.split("#")[0].replaceAll("\t", " "));
+      matrixWhere.push(basename(path) + ":" + numberToString(at));
     } else if (command == "allow" || command == "ask" || command == "deny") {
       options = options + command + "=" + rest + "\n";
     } else {

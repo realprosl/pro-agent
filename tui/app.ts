@@ -2,21 +2,21 @@
 import { View, component, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
 import { Marco } from "./componentes/marco";
 import { Conversacion } from "./componentes/conversacion";
-import { Pieza, nothing } from "./componentes/pieza";
-import { Entrada } from "./componentes/entrada";
+import { Abajo } from "./componentes/abajo";
+import { Rejilla } from "./componentes/rejilla";
 import { Paneles, Reparto, Ventana } from "./componentes/paneles";
 import { BarraLateral, AgenteEstrecho } from "./componentes/barra";
 import { Estado, Pie } from "./componentes/estado";
-import { abort, phase, question } from "./agent";
+import { abort, phase } from "./agent";
 import { runCommand } from "./commands";
-import { askData, choiceData, count } from "./pieces";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
 import { closeSuggestions } from "./completion";
-import { options, choosing, cancelChoice } from "./choice";
+import { choosing, cancelChoice } from "./choice";
 import { pluginKeys } from "./registry";
 import { scroll, expanded } from "./ui";
+import { gridAt } from "./layout";
 import { sidebar, useMainWidth } from "./subagents";
 
 // Los atajos que valen en las dos pantallas.
@@ -41,6 +41,7 @@ export function App(): View {
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
 
+  if (gridAt(columns).length > 0) return Layers(component("rejilla", Rejilla), component("ventana", Ventana));
   return Layers(
     Row({ gap: 1 },
       Marco({ width: width, height: height, scroll: scroll.get() },
@@ -54,14 +55,4 @@ export function App(): View {
           component("pie", Pie))),
       component("subagentes", BarraLateral)),
     component("ventana", Ventana));
-}
-
-// Lo que va en el sitio de la entrada: la pregunta de permiso (cada una, un componente nuevo), una lista
-// para elegir o la entrada.
-export function Abajo(): View {
-  const [columns, height] = useScreenSize();
-  const width: number = useMainWidth();
-  if (phase.get() == "confirm") return component(`permiso${question.get()}`, () => Pieza("view:ask", width, askData() + count("height", height), nothing));
-  if (options.get().length > 0) return component("eleccion", () => Pieza("view:choice", width, choiceData() + count("height", height), nothing));
-  return component("entrada", Entrada);
 }

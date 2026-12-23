@@ -1,8 +1,8 @@
-// El gestor de plugins: un botón al pie que abre una ventana con todos, y ahí se ponen y se
-// quitan. También con ctrl+p. Servicios:
+// El gestor de plugins: una ventana con todos, para ponerlos y quitarlos. No ocupa sitio en la
+// pantalla: se abre con ctrl+p o, donde no haya teclas (un móvil), con /plugins. Servicios:
 //
-//   button:plugins        el botón
-//   key:ctrl+p            lo mismo con el teclado
+//   key:ctrl+p            la abre
+//   command:plugins       lo mismo
 //   plugins:manager       los que hay, cada vez que cambian
 //   panel:float:plugins   la ventana
 import { View, theme, useKey, signal, visibleWidth, Column, Fit, Row, Text } from "easy-tui/tui";
@@ -19,7 +19,7 @@ const marked = signal<number>(0);
 // Lo que se ha pedido con la última tecla.
 let asked: string = "";
 
-@dlexport("plugin_info") function info(): string { return "manager\nbutton:plugins,key:ctrl+p,plugins:manager,panel:float:plugins\npanel:float:plugins: poner y quitar plugins"; }
+@dlexport("plugin_info") function info(): string { return "manager\nkey:ctrl+p,command:plugins,plugins:manager,panel:float:plugins\ncommand:plugins: poner y quitar plugins"; }
 
 function read(payload: string): void {
   const parsed = parseTranscript(payload);
@@ -89,7 +89,7 @@ function windowOf(payload: string): string {
 }
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
-  if (service == "button:plugins") return ok(payload == "press" ? record("open", "plugins") : "plugins");
+  if (service == "command:plugins") return ok("open\nplugins");
   if (service == "key:ctrl+p") return ok(record("open", "plugins"));
   if (service == "plugins:manager") { read(payload); return ok(""); }
   if (service == "panel:float:plugins") return ok(windowOf(payload));

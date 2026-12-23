@@ -22,6 +22,7 @@ import { refreshSystem } from "./system";
 import { submit } from "./agent";
 import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
 import { refreshButtons } from "./buttons";
+import { misplaced } from "./layout";
 import { insertText, activity } from "./ui";
 
 export function perform(records: string): void {
@@ -88,5 +89,6 @@ export function changed(result: Result<string, string>, what: string): void {
   refreshSystem();
   addEntry("info", `${result.value()}: ${what}`);
   if (problem.length > 0) addEntry("error", problem);
+  for (const name of misplaced([result.value()])) addEntry("info", `${name} no se ve: no está en la matriz de la configuración (row)`);
   bootPlugins([result.value()]);
 }

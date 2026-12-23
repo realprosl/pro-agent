@@ -28,7 +28,7 @@ export function Estado(): View {
 export function Pie(): View { return Spread({}, component("izquierda", () => Lado("left")), Row({ gap: 2 }, component("derecha", () => Lado("right")), component("botones", Botones))); }
 
 // Lo que pone el plugin a un lado del pie.
-function Lado(side: string): View {
+export function Lado(side: string): View {
   pluginsVersion.get();
   const s = spent.get();
   const payload: string = count("width", useMainWidth()) + fact("spent", `${s.context} ${s.input} ${s.output}`) + count("minute", minute.get())
@@ -41,7 +41,7 @@ function Lado(side: string): View {
 
 // Los de los plugins. Se llega con el tabulador. Mientras hay que contestar a algo no están: el
 // foco es de la pregunta.
-function Botones(): View {
+export function Botones(): View {
   if (phase.get() == "confirm" || options.get().length > 0) return Empty();
   return Row({ gap: 1 }, ...buttons.get().map((b: PluginButton): View => Button({ ghost: true, onPress: () => { ask(b.service, "press"); } }, Text(b.label))));
 }
