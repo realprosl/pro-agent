@@ -9,16 +9,16 @@ let limit: number = 0;             // 0: sin límite
 let asking: boolean = false;
 let started: boolean = false;
 
-function folder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/tmp"; }
+function folder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/web"; }
 function owner(): string { return process.env["PRO_AGENT_CHILD"] ?? ""; }
-function file(): string { return folder() + "/cuenta-web-" + (owner().length > 0 ? owner() : numberToString(process.pid)); }
+function file(): string { return folder() + "/" + (owner().length > 0 ? owner() : numberToString(process.pid)); }
 
 /** Al cargar el plugin. La cuenta empieza de cero salvo en un agente encargado. */
 export function setLimit(calls: number): void {
   limit = calls;
   if (started || owner().length > 0) return;
   started = true;
-  spawnSync("/bin/sh", ["-c", "rm -f \"$1\"; find \"$2\" -maxdepth 1 -name 'cuenta-web-*' -mtime +7 -delete 2>/dev/null", "sh", file(), folder()]);
+  spawnSync("/bin/sh", ["-c", "rm -f \"$1\"; find \"$2\" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null", "sh", file(), folder()]);
 }
 
 /** Por qué hay que preguntar antes de otra, o "". */

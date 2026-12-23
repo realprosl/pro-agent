@@ -179,8 +179,9 @@ def requests(user):
         if [m["content"] for m in messages if m["role"] == "user"][-1:] == [user]: out.append(messages)
     return out
 def results(user):
-    sent = requests(user)
-    return ["", ""] + [m["content"] for m in (sent[-1] if sent else []) if m["role"] == "tool"]
+    """Los resultados que lleva ese turno (no los de los anteriores)."""
+    sent = (requests(user) or [[]])[-1]; own = max([i for i, m in enumerate(sent) if m["role"] == "user"] or [0])
+    return ["", ""] + [m["content"] for m in sent[own:] if m["role"] == "tool"]
 def valid(text):
     try: json.loads(text); return True
     except ValueError: return False
@@ -925,9 +926,7 @@ def hidden(*steps): return script(*steps).replace("https://", "https:\\/\\/")   
 def did(*steps, text=None):
     """Un guion; devuelve los resultados si acaba sin preguntar nada."""
     text = text or script(*steps); send(fd, text + "\r")
-    def answers():   # solo los de este turno, no los de los anteriores
-        sent = (requests(text) or [[]])[-1]; own = max([i for i, m in enumerate(sent) if m["role"] == "user"] or [0])
-        return [m["content"] for m in sent[own:] if m["role"] == "tool"]
+    answers = lambda: results(text)[2:]
     done = wait(fd, s, lambda t: "¿Permitir" in t or (len(answers()) == len(steps) and free(t) and "guion acabado" in t), 15)
     out = answers(); time.sleep(0.3)
     return out if done and "¿Permitir" not in s.text() else []
