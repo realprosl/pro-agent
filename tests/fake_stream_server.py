@@ -54,6 +54,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as error:   # como las API reales: UTF-8 no válido = 400
             self.send_response(400); self.end_headers()
             self.wfile.write(json.dumps({"error": {"message": "cuerpo no válido: %s" % error}}).encode()); return
+        if self.path in ("/v1/tools/search", "/v1/tools/fetch") or request.get("model") == "gpt-5-search-api":   # el buscador del proveedor
+            open(LOG + ".nativo", "a").write(json.dumps({"path": self.path, "key": self.headers.get("Authorization"), "body": request}) + "\n")
+            good = self.headers.get("Authorization") == "Bearer test-key"; what = request.get("query") or request.get("url") or request["messages"][0]["content"]
+            status = 401 if not good else 402 if "saldo" in what else 404 if "cerrada" in what else 200
+            if status != 200: found = {"error": {"message": "no", "type": "x", "param": None, "code": "x"}}
+            elif "model" in request: found = {"choices": [{"message": {"role": "assistant", "content": "Según OpenAI, el 3.", "annotations": [{"type": "url_citation", "url_citation": {"title": "Oficial", "url": "https://oa.example/a"}}]}}]}
+            elif self.path.endswith("fetch"): found = {"title": "Página", "content": "Leída por DeepSeek ñ"}
+            elif "vacío" in what: found = {"results": []}
+            else: found = {"results": [{"title": "Uno «ñ»", "url": "https://ds.example/uno", "snippet": "corto", "summary": "resumen de uno", "content": "", "site_name": None, "date": "2026-12-01T00:00:00Z", "authority": 3}]}
+            self.send_response(status); self.end_headers(); self.wfile.write(json.dumps(found).encode()); return
         if self.path == "/mcp":   # la búsqueda en internet: responde como Exa
             open(LOG + ".web", "a").write(json.dumps({"key": self.headers.get("x-api-key"), "accept": self.headers.get("Accept"), "body": request}) + "\n")
             args = request["params"]["arguments"]; what = args.get("query") or args["urls"][0]

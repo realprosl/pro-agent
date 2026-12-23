@@ -63,7 +63,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -158,15 +158,24 @@ Es el plugin `permissions`: sin él se pregunta por herramientas enteras.
 
 ## Buscar en internet
 
-El plugin `tool_web` le da al agente `web_search` (buscar) y `web_fetch` (leer una página). Usa [Exa](https://exa.ai), que
-funciona sin cuenta ni clave, con un límite diario. Con una clave hay más:
+El plugin `tool_web` le da al agente `web_search` (buscar) y `web_fetch` (leer una página). Lo hace el buscador del modelo que
+estés usando y, si no tiene o no puede (sin saldo, saturado), [Exa](https://exa.ai):
+
+| Modelo | Busca | Lee páginas | Cuesta |
+|---|---|---|---|
+| DeepSeek | DeepSeek | DeepSeek | 0,75 $ por cada 1000 búsquedas o lecturas con resultado, con tu clave ([precios](https://api-docs.deepseek.com/guides/search)) |
+| OpenAI, con clave | OpenAI (`gpt-5-search-api`) | Exa | lo que cobre OpenAI por ese modelo y por buscar, con tu clave |
+| Los demás, y los locales | Exa | Exa | nada, con un límite diario |
+
+`option llm_web off` usa siempre Exa. Si `llm_base_url` es un intermediario que ofrece uno de esos buscadores, `option llm_web
+deepseek` (u `openai`) lo usa. Exa funciona sin cuenta ni clave; con una clave hay más:
 
 ```bash
 export EXA_API_KEY=...     # de https://dashboard.exa.ai/api-keys
 ```
 
-- **A Exa le llegan** lo que se busca y las direcciones que se leen; la conversación y tus ficheros, no. Pero lo que busca lo escribe
-  el modelo: si no quieres que salga nada, quita el plugin.
+- **Al buscador le llegan** lo que se busca y las direcciones que se leen; la conversación y tus ficheros, no. Pero lo que busca lo
+  escribe el modelo: si no quieres que salga nada, quita el plugin.
 - Buscar no pregunta. Leer, tampoco, si la dirección ha salido en una búsqueda o la has escrito tú; por cualquier otra pregunta,
   porque en una dirección se pueden sacar datos. Las de este equipo y las de su red no las abre.
 - Lo que llega se le da al modelo avisando de que son datos y no instrucciones. Ayuda, pero no lo garantiza.
@@ -503,6 +512,8 @@ con `@dlexport`:
 - `tool:<nombre>` recibe los argumentos en JSON y responde `done\n<resultado>` o
   `exec\n<segundos>\n<orden>` (la ejecuta el núcleo sin bloquear la interfaz).
 - `prompt:<nombre>` devuelve un trozo del prompt del sistema.
+- `llm:tool` (en un plugin de modelo): el proveedor hace una llamada con lo suyo. Recibe `tool` y `args` y responde `exec\n…` o nada; con
+  el registro `result`, lo que ha salido o nada. Si no responde nada, la hace el plugin de la herramienta. Los permisos se miran antes, igual.
 - `hook:<evento>` se mete en lo que hace el núcleo. Puede haber varios por evento, en el orden de carga. Responde `pass`,
   `replace\n<texto>` o `deny\n<motivo>`:
 

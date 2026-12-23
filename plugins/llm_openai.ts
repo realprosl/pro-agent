@@ -17,11 +17,15 @@
 //                clave; si hay url y no key, sin clave), context y thinking. Lo que no diga es lo de la
 //                configuración; "base=on" vuelve a ella -> el modelo
 //   llm:context  "" -> tokens que admite el modelo
+//   llm:tool     registros tool y args -> "exec\n…" si el proveedor puede hacer esa llamada con lo suyo (su buscador), o "";
+//                con el registro result, lo que ha salido, o "" si no ha podido (la hace entonces el plugin de la herramienta)
 //   llm:secrets  "" -> variables de entorno con claves, separadas por comas (bash no las ve)
 //
 // Opciones: llm_model (obligatoria), llm_base_url, llm_key_env (variable con la
 // clave, DEEPSEEK_API_KEY por defecto; "none" para servidores sin clave),
 // llm_context (tokens que admite, 128000 si no se dice),
+// llm_web (buscador: "auto", el del proveedor si lo tiene; "off"; o "deepseek" u "openai" si llm_base_url
+// es un intermediario que lo ofrece),
 // llm_thinking ("off" pide a DeepSeek que no razone; por defecto no se envía).
 //
 // Variables de entorno: con OPENAI_BASE_URL definida mandan sobre las opciones:
@@ -38,12 +42,14 @@ import { spawnSync } from "estatic:child_process";
 import { jsonEscape, jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonAsString, jsonAsNumber, jsonIsArray, jsonIsString, jsonIsNumber, jsonIsObject } from "estatic:json";
 import { parseFloat } from "estatic:number";
 import { option, parseTranscript, record } from "../common";
+import { ask, providerOf, told } from "../search/native";
 
 let model: string = "";
 let baseUrl: string = "https://api.deepseek.com";
 let keyEnv: string = "DEEPSEEK_API_KEY";
 let thinking: string = "";
 let context: string = "128000";
+let searcher: string = "auto";
 // Lo que quedó al configurar, para volver a ello: modelo, url, clave, contexto y thinking.
 let base: string[] = [];
 // La variable del .conf, aunque manden las de OPENAI_*.
@@ -57,7 +63,7 @@ let blind: boolean = false;         // el modelo ha rechazado una petición con 
 let sentImages: boolean = false;
 let bodyFile: string = "";
 
-@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:use,llm:context,llm:secrets\nllm: chat/completions en streaming"; }
+@dlexport("plugin_info") function info(): string { return "llm-openai\nllm:request,llm:event,llm:model,llm:use,llm:context,llm:tool,llm:secrets\nllm: chat/completions en streaming"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "llm_model", "");
@@ -68,12 +74,15 @@ let bodyFile: string = "";
   configKeyEnv = keyEnv;
   thinking = option(options, "llm_thinking", "");
   context = option(options, "llm_context", context);
+  searcher = option(options, "llm_web", "auto");
+  if (["auto", "off", "deepseek", "openai"].includes(searcher) == false) return err<string>("llm_web es auto, off, deepseek u openai");
   const envUrl: string = process.env["OPENAI_BASE_URL"] ?? "";
   if (envUrl.length > 0) {
     baseUrl = envUrl;
     keyEnv = (process.env["OPENAI_API_KEY"] ?? "").length > 0 ? "OPENAI_API_KEY" : "none";
     model = process.env["OPENAI_MODEL"] ?? "";
     thinking = "";
+    if (searcher != "off") searcher = "auto";
     context = process.env["OPENAI_CONTEXT"] ?? "128000";
     if (model.length == 0) return err<string>("con OPENAI_BASE_URL hace falta OPENAI_MODEL");
   }
@@ -96,6 +105,15 @@ function use(settings: string): string {
   blind = false;
   trimUrl();
   return model;
+}
+
+// Lo que se dice en llm_web vale para el proveedor de la configuración; en los demás se mira la dirección.
+function webTool(payload: string): Result<string> {
+  const provider: string = searcher == "off" ? "" : searcher != "auto" && baseUrl == base[1] ? searcher : providerOf(baseUrl);
+  const parsed = parseTranscript(payload);
+  if (provider.length == 0 || keyEnv == "none" || parsed.isOk() == false) return ok("");
+  const values: string[] = parsed.value().contents;
+  return ok(values.length > 2 ? told(provider, values[0], values[2]) : ask(provider, baseUrl, process.env[keyEnv] ?? "", values[0], values[1]));
 }
 
 function quoted(s: string): string { return "\"" + jsonEscape(s) + "\""; }
@@ -354,6 +372,7 @@ function event(line: string): Result<string> {
   }
   if (service == "llm:use") return ok(use(payload));
   if (service == "llm:context") return ok(context);
+  if (service == "llm:tool") return webTool(payload);
   if (service == "llm:secrets") return ok(configKeyEnv == "none" ? "OPENAI_API_KEY" : configKeyEnv + ",OPENAI_API_KEY");
   return err<string>("servicio desconocido: " + service);
 }

@@ -432,7 +432,12 @@ function onToolDone(code: number, errors: string, timedOut: boolean): void {
   if (timedOut) addOutput("\n[cortado: superó el tiempo máximo]");
   else if (code != 0) addOutput(`\n[código de salida ${code}]`);
   const result: string = endOutput();
-  finishCall(result.length == 0 ? "(sin salida)" : result);
+  if (byModel) {
+    byModel = false;
+    const told = callService("llm:tool", currentCall() + record("result", result));
+    if (told.isOk() == false || told.value().length == 0) { if (executeTool()) nextCall(); return; }
+    finishCall(told.value());
+  } else finishCall(result.length == 0 ? "(sin salida)" : result);
   nextCall();
 }
 
@@ -471,8 +476,29 @@ export function runToolShell(command: string, seconds: number, onDone: (code: nu
   });
 }
 
-// Ejecuta la llamada actual. Devuelve false si queda un proceso en marcha.
+function currentCall(): string { return record("tool", callNames[callPos]) + record("args", callArgs[callPos]); }
+
+// Hay herramientas que el proveedor del modelo ya trae (su buscador). Si no puede, la hace el plugin de siempre.
+let byModel: boolean = false;
 function execute(): boolean {
+  byModel = false;
+  if (hasService("llm:tool") && hasService("tool:" + callNames[callPos])) {
+    const asked = callService("llm:tool", currentCall());
+    if (asked.isOk() && asked.value().startsWith("exec\n")) {
+      const rest: string = asked.value().substring(5);
+      const eol: number = rest.indexOf("\n");
+      byModel = true;
+      beginOutput();
+      phase.set("tool");
+      runShell("exec 2>&1", rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
+      return false;
+    }
+  }
+  return executeTool();
+}
+
+// Ejecuta la llamada actual con su plugin. Devuelve false si queda un proceso en marcha.
+function executeTool(): boolean {
   const name: string = callNames[callPos];
   const done = callService("tool:" + name, callArgs[callPos]);
   if (done.isOk() == false) { finishCall("error: " + done.error()); return true; }
