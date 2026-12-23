@@ -113,7 +113,7 @@ function webTool(payload: string): Result<string> {
   const parsed = parseTranscript(payload);
   if (provider.length == 0 || keyEnv == "none" || parsed.isOk() == false) return ok("");
   const values: string[] = parsed.value().contents;
-  return ok(values.length > 2 ? told(provider, values[0], values[2]) : ask(provider, baseUrl, process.env[keyEnv] ?? "", values[0], values[1]));
+  return ok(values.length > 2 ? told(provider, baseUrl, values[0], values[2]) : ask(provider, baseUrl, process.env[keyEnv] ?? "", values[0], values[1]));
 }
 
 function quoted(s: string): string { return "\"" + jsonEscape(s) + "\""; }

@@ -115,5 +115,17 @@ export function page(text: string, offset: number, limit: number): string {
   return out;
 }
 
+/** El número de un texto que solo tiene cifras; -1 si no lo es. */
+export function wholeNumber(text: string): number {
+  if (text.length == 0 || text.length > 9) return -1;
+  let value: number = 0;
+  for (let i = 0; i < text.length; i++) {
+    const digit: number = text.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return -1;
+    value = value * 10 + digit;
+  }
+  return value;
+}
+
 // `text` como una sola palabra para /bin/sh.
 export function shellQuote(text: string): string { return "'" + text.replaceAll("'", "'\\''") + "'"; }

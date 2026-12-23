@@ -177,7 +177,14 @@ export EXA_API_KEY=...     # de https://dashboard.exa.ai/api-keys
 - **Al buscador le llegan** lo que se busca y las direcciones que se leen; la conversación y tus ficheros, no. Pero lo que busca lo
   escribe el modelo: si no quieres que salga nada, quita el plugin.
 - Buscar no pregunta. Leer, tampoco, si la dirección ha salido en una búsqueda o la has escrito tú; por cualquier otra pregunta,
-  porque en una dirección se pueden sacar datos. Las de este equipo y las de su red no las abre.
+  porque en una dirección se pueden sacar datos. La pregunta deja permitir ese sitio para siempre, y también se escribe:
+  `allow web_fetch(example.com)`, que vale para lo que cuelga de él, o `deny web_fetch(example.com)`. Las de este equipo y las de su
+  red no las abre.
+- Tras 200 búsquedas y páginas en una sesión pregunta antes de seguir (`option web_limit`; 0, sin límite). Las de los agentes
+  encargados cuentan en el mismo límite.
+- Una página larga llega a trozos y el modelo pide el siguiente, sin volver a descargarla. De Exa, los primeros 100.000 caracteres.
+- El buscador del modelo que falla descansa lo que diga el servidor; si no dice nada, un minuto si está saturado o un cuarto de
+  hora si no hay saldo o permiso. Mientras, busca Exa.
 - Lo que llega se le da al modelo avisando de que son datos y no instrucciones. Ayuda, pero no lo garantiza.
 - `option web_url` y `option web_key_env` cambian el servidor (uno que hable MCP como el de Exa) y la variable de la clave.
 - Con un `.conf` propio, añade `plugin build/libtool_web.so`.
@@ -519,7 +526,7 @@ con `@dlexport`:
 
   | Evento | Recibe | Puede |
   |---|---|---|
-  | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>`, o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
+  | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>` (preguntar siempre), `confirm\n<motivo>` (preguntar, salvo que otro responda `allow`), o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
   | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
   | `prompt.system` | el prompt entero | cambiarlo |
   | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |

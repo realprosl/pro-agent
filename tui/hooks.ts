@@ -4,7 +4,7 @@
 // puede impedir algo, "deny\\n<motivo>".
 //
 //   tool.check       registros tool, args y said (lo último que ha escrito la persona), antes de ejecutar. También "allow" (sin
-//                    preguntar), "auto" (sin preguntar si hay alguien delante), "pass\\n<por qué se preguntaría>" y "ask\\n<motivo>" (preguntar siempre); replace cambia los args
+//                    preguntar), "auto" (sin preguntar si hay alguien delante), "pass\\n<por qué se preguntaría>", "confirm\\n<motivo>" (preguntar, salvo que otro lo permita) y "ask\\n<motivo>" (preguntar siempre); replace cambia los args
 //   tool.result      registros tool, args y result; replace cambia lo que ve el modelo
 //   prompt.system    el prompt del sistema ya montado
 //   session.compact  las instrucciones para resumir; deny impide compactar
@@ -12,7 +12,7 @@ import { parseTranscript, record } from "../common";
 import { hookPlugins, callPluginHandle } from "./registry";
 import { addEntry } from "./state";
 
-// decision: pass | auto | allow | ask | deny
+// decision: pass | auto | confirm | allow | ask | deny
 export interface Verdict { decision: string; reason: string; args: string; }
 
 function rest(reply: string): string {
@@ -20,7 +20,7 @@ function rest(reply: string): string {
   return eol < 0 ? "" : reply.substring(eol + 1);
 }
 
-// Gana lo más estricto: deny, ask, allow, auto y pass. Un gancho que falla impide la llamada:
+// Gana lo primero de: deny, ask, allow, confirm, auto y pass. Un gancho que falla impide la llamada:
 // puede ser el que protege de algo.
 // `said` es lo último que ha escrito la persona.
 export function checkTool(tool: string, args: string, said: string): Verdict {
@@ -33,10 +33,11 @@ export function checkTool(tool: string, args: string, said: string): Verdict {
     const reply: string = called.value();
     if (reply == "pass") continue;
     if (reply.startsWith("pass\n")) { if (decision == "pass") reason = rest(reply); continue; }
+    if (reply.startsWith("confirm\n")) { if (decision == "pass" || decision == "auto") { decision = "confirm"; reason = rest(reply); } continue; }
     if (reply == "auto") { if (decision == "pass") decision = "auto"; continue; }
     if (reply.startsWith("deny")) return { decision: "deny", reason: rest(reply), args: current };
     if (reply.startsWith("ask")) { decision = "ask"; reason = rest(reply); }
-    else if (reply == "allow") { if (decision == "pass" || decision == "auto") decision = "allow"; }
+    else if (reply == "allow") { if (decision != "ask") decision = "allow"; }
     else if (reply.startsWith("replace\n")) {
       current = rest(reply);
       // Lo permitido era lo de antes.

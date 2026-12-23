@@ -22,6 +22,7 @@ import { realPath, resolveInside } from "../paths";
 import { Command, Script, parseScript } from "../permissions/shell";
 import { Rule, parseRule, ruleText, pathMatches, isAllowed, firstMatch, unclear, dangerousRemoval, ruleFor } from "../permissions/rules";
 import { riskOf, sensitivePart } from "../permissions/risk";
+import { siteMatches, siteOf } from "../search/address";
 
 let root: string = ".";
 let fixed: Rule[] = [];
@@ -140,11 +141,30 @@ function checkPath(tool: string, args: string): string {
   return verdict;
 }
 
-function check(tool: string, args: string): string { return tool == "bash" ? checkBash(args) : checkPath(tool, args); }
+// web_fetch(example.com): ese sitio y los que cuelgan de él. Cuándo se pregunta sin reglas lo dice tool_web.
+function checkSite(args: string): string {
+  const site: string = siteOf(field(args, "url"));
+  let verdict: string = "pass";
+  for (const rule of rules()) {
+    if (rule.tool != "web_fetch") continue;
+    // Si no está claro qué sitio es, lo prohibido y lo que se pregunta mandan.
+    if (siteMatches(rule.pattern, site) == false && (site.length > 0 || rule.kind == "allow")) continue;
+    if (rule.kind == "deny") return "deny\nlo prohíbe la regla deny " + ruleText(rule);
+    if (rule.kind == "ask") verdict = "ask\nlo pide la regla ask " + ruleText(rule);
+    else if (verdict == "pass") verdict = "allow";
+  }
+  return verdict;
+}
+
+function check(tool: string, args: string): string { return tool == "bash" ? checkBash(args) : tool == "web_fetch" ? checkSite(args) : checkPath(tool, args); }
 
 function suggest(tool: string, args: string): string {
   // Contra una regla ask o un aviso de peligro no vale recordar nada.
   if (check(tool, args).startsWith("pass") == false) return "";
+  if (tool == "web_fetch") {
+    const site: string = siteOf(field(args, "url"));
+    return site.length == 0 ? "" : "web_fetch(" + (site.startsWith("www.") ? site.substring(4) : site) + ")";
+  }
   if (tool != "bash") return tool;
   const script: Script = parseScript(field(args, "command"));
   if (script.complex) return "";

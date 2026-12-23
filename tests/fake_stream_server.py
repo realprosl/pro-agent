@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             status = 401 if not good else 402 if "saldo" in what else 404 if "cerrada" in what else 200
             if status != 200: found = {"error": {"message": "no", "type": "x", "param": None, "code": "x"}}
             elif "model" in request: found = {"choices": [{"message": {"role": "assistant", "content": "Según OpenAI, el 3.", "annotations": [{"type": "url_citation", "url_citation": {"title": "Oficial", "url": "https://oa.example/a"}}]}}]}
-            elif self.path.endswith("fetch"): found = {"title": "Página", "content": "Leída por DeepSeek ñ"}
+            elif self.path.endswith("fetch"): found = {"title": "Página", "content": "Leída por DeepSeek ñ" + ("\n" + "".join("línea %d ñ\n" % i for i in range(6000)) + "FINAL" if "larga" in what else "")}
             elif "vacío" in what: found = {"results": []}
             else: found = {"results": [{"title": "Uno «ñ»", "url": "https://ds.example/uno", "snippet": "corto", "summary": "resumen de uno", "content": "", "site_name": None, "date": "2026-12-01T00:00:00Z", "authority": 3}]}
             self.send_response(status); self.end_headers(); self.wfile.write(json.dumps(found).encode()); return
