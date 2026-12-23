@@ -42,6 +42,8 @@ export function addOutput(chunk: string): void {
     count = count + 1;
     mkdirSync(outputsFolder(), { recursive: true });
     file = outputsFolder() + "/salida-" + numberToString(Date.now()) + "-" + numberToString(count) + ".txt";
+    // Puede llevar cualquier cosa: solo para su dueño, desde antes de escribir.
+    spawnSync("/bin/sh", ["-c", "umask 077; : > \"$1\"", "sh", file]);
     if (writeFileSync(file, text).isOk() == false) file = "";
     head = text.substring(0, charStart(text, headSize));
     tail = lastOf(text, tailSize);
@@ -52,8 +54,14 @@ export function addOutput(chunk: string): void {
   tail = lastOf(tail + chunk, tailSize);
 }
 
+// Quien repasa el fichero antes de decir dónde está. Lo pone agent.ts; false si ha habido que borrarlo.
+let review: (path: string) => boolean = (path: string): boolean => true;
+export function setReview(check: (path: string) => boolean): void { review = check; }
+
 export function endOutput(): string {
   if (spilled == false) return text;
+  const check = review;
+  if (file.length > 0 && check(file) == false) file = "";
   const missing: number = Math.max(0, total - head.length - tail.length);
   const where: string = file.length == 0 ? "no se ha podido guardar" : (total > maxFile ? "los primeros 50 MB están en " : "la salida entera está en ") + file + "; léela con read (offset y limit) o busca en ella con grep";
   return head + "\n\n[… faltan aquí " + numberToString(missing) + " bytes: " + where + "]\n\n" + tail;
