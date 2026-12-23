@@ -417,9 +417,6 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   nextCall();
 }
 
-// Por qué se ejecuta la llamada actual: approved, allow, auto o denied (ver hooks.ts).
-let how: string = "denied";
-
 function finishCall(result: string): void {
   let text: string = cleanUtf8(shorten(result).replaceAll(String.fromCharCode(0), ""));
   text = shorten(filterResult(callNames[callPos], callArgs[callPos], text));
@@ -536,6 +533,9 @@ function executeTool(): boolean {
 }
 
 function showCall(): void { addEntry("tool", `${callNames[callPos]} ${callArgs[callPos]}`); }
+
+// Por qué se ejecuta la llamada actual: approved, allow, auto o denied (ver hooks.ts).
+let how: string = "denied";
 
 function describeCall(): void {
   pendingCall.set({ tool: callNames[callPos], args: callArgs[callPos] });

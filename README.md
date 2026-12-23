@@ -564,15 +564,15 @@ con `@dlexport`:
   | Evento | Recibe | Puede |
   |---|---|---|
   | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>`, o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
-  | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo. Si falla, el modelo no ve el resultado |
+  | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
+  | `prompt.system` | el prompt entero | cambiarlo |
+  | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |
   | `shell.wrap` | `tool`, `args`, `how`, `command` | cambiar la orden de shell de una herramienta justo antes de ejecutarla, o impedirla. Ya no se pregunta. Si falla, no se ejecuta |
   | `output.file` | `tool`, `path` | limpiar el fichero de una salida larga. Si falla, se borra |
   | `tool.done` | `tool`, `args`, `how`, `result` | nada: es para enterarse. `how` es `approved` (lo aceptó la persona), `allow`, `auto` o `denied` |
-  | `prompt.system` | el prompt entero | cambiarlo |
-  | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |
 
   Los que vigilan se declaran `hook:<evento>:last` y van detrás de los demás, se carguen cuando se carguen: ven lo que de verdad se va a ejecutar o a
-  enseñar. Se les llama igual, `hook:<evento>`.
+  enseñar. Se les llama igual, `hook:<evento>`. Si falla uno de `tool.result`, el modelo no ve el resultado.
 - `start:<nombre>` devuelve una línea para la pantalla de inicio.
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
