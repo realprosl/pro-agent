@@ -56,8 +56,8 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
   Vale cualquier API compatible con `/chat/completions` con `tools`. `--yes` no pregunta nada.
 - Lee `AGENTS.md` de la carpeta de trabajo.
 - Las sesiones se guardan en `~/.pro-agent/sessions/`. **Contienen lo que el agente leyó y ejecutó.**
-- `read`, `write` y `edit` no salen de la carpeta de trabajo. `bash` **no está aislado**: tiene tus
-  permisos, por eso pregunta antes de lo delicado (ver [Permisos](#permisos)). No recibe en su entorno las claves del modelo (`option share_key on`
+- `read`, `write` y `edit` no salen de la carpeta de trabajo. `bash` va en una **jaula** si hay bubblewrap (ver [Seguridad](#seguridad));
+  sin ella tiene tus permisos. En los dos casos pregunta antes de lo delicado (ver [Permisos](#permisos)). No recibe en su entorno las claves del modelo (`option share_key on`
   se las deja), pero eso evita descuidos, no un ataque: sigue pudiendo leer otros procesos tuyos.
 - Probado en Linux contra un servidor falso, no contra la API real.
 
@@ -170,6 +170,49 @@ deny read(.env)               # tampoco lo verá grep
 
 Es el plugin `permissions`: sin él se pregunta por herramientas enteras.
 
+## Seguridad
+
+Los permisos deciden qué se pregunta. Estos plugins ponen límites a lo que pasa después; cada uno va por su cuenta, y si lo quitas se
+va también lo que hace. Vienen todos en `tui.conf`.
+
+| Plugin | Qué hace | Orden |
+|---|---|---|
+| `sandbox` | ejecuta `bash` en una jaula | `/sandbox`, `/sandbox off`, `/sandbox on` |
+| `guard-secrets` | tapa las claves en lo que lee el modelo y pregunta si una llamada lleva alguna | |
+| `guard-injection` | marca lo que viene de fuera y, después, pregunta por lo delicado aunque lo permita una regla | `/injection`, `/injection clear` |
+| `limits` | topes de órdenes, de ficheros y de repeticiones por petición | |
+| `checkpoint` | copia cada fichero antes de que lo cambien `write` o `edit` | `/undo`, `/undo list`, `/undo force` |
+| `audit` | apunta cada llamada, por qué se hizo y qué devolvió | `/audit [n]`, `/audit file` |
+
+**La jaula** necesita [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) y solo existe en Linux. Dentro:
+
+- Solo se escribe en el proyecto y en un `/tmp` propio, que dura lo que la sesión. El resto del sistema se ve, sin poder cambiarlo.
+- La carpeta personal está vacía, salvo las herramientas (`~/.nvm`, `~/.cargo/bin`, `~/.local/bin`, lo que haya en el `PATH`…). No están
+  `~/.ssh`, `~/.npmrc` ni el navegador. `option sandbox_read ~/.npmrc` enseña algo más y `option sandbox_write ~/.cache/pip` deja escribir en ello.
+- No hay red, salvo en lo que aceptas tú o permite una regla `allow` (`option sandbox_network auto`, `on` u `off`).
+- Lo automático no puede cambiar los ganchos ni la configuración de git.
+- `git push`, `git pull`, `git fetch` y `gh` van **fuera** si las aceptas o las permite una regla, porque necesitan tus claves
+  (`option sandbox_outside`).
+
+Sin bubblewrap, o si el sistema no le deja (Ubuntu 24.04 lo limita), se avisa al empezar y `bash` sigue como antes. Con `option sandbox required`,
+sin jaula no hay `bash`. Los demás plugins no van en ella: ver [Límites](#límites-y-seguridad).
+
+**Las claves** que se reconocen son las de formas conocidas (OpenAI, GitHub, AWS, Google, Slack…), las líneas `NOMBRE_TOKEN=…` de un `.env`, las de
+`usuario:clave@` en una dirección, las privadas en PEM y las que hay en tu entorno. El modelo ve `[CLAVE-TAPADA]`, y no puede escribir eso en un
+fichero, porque borraría la de verdad. Una que no se parezca a nada se escapa: para un fichero concreto, `deny read(…)`.
+
+**Lo de fuera** es lo que devuelven `web_search`, `web_fetch`, los agentes encargados (`option untrusted_tools`) y las órdenes de `bash` que usan la red,
+y lo que llega por WhatsApp. Lo corriente sigue sin preguntar; con `option injection_mode strict` se pregunta por cada orden y cada cambio. Dura
+hasta `/injection clear` o hasta que cierres pro-agent.
+
+**Los topes**, por cada petición tuya: `option limit_commands 100`, `limit_files 40` y `limit_repeats 3` (0: sin tope). Al llegar se pregunta, y aceptar da otro
+tanto; la misma llamada muchas veces seguidas no se hace. Con `-p`, donde nadie contesta, ahí se para.
+
+**Las copias** se guardan una semana en `~/.pro-agent/checkpoints`. `/undo` no pisa lo que hayas cambiado tú después, salvo con `force`. Lo que cambie
+`bash` no se copia. **El registro** está en `~/.pro-agent/audit`, una línea de JSON por llamada, con las claves tapadas.
+
+**La huella:** al instalar un plugin se apunta su sha256, y si el fichero cambia no se carga hasta `/plugin trust nombre`.
+
 ## Buscar en internet
 
 El plugin `tool_web` le da al agente `web_search` (buscar) y `web_fetch` (leer una página). Lo hace el buscador del modelo que
@@ -191,7 +234,14 @@ export EXA_API_KEY=...     # de https://dashboard.exa.ai/api-keys
 - **Al buscador le llegan** lo que se busca y las direcciones que se leen; la conversación y tus ficheros, no. Pero lo que busca lo
   escribe el modelo: si no quieres que salga nada, quita el plugin.
 - Buscar no pregunta. Leer, tampoco, si la dirección ha salido en una búsqueda o la has escrito tú; por cualquier otra pregunta,
-  porque en una dirección se pueden sacar datos. Las de este equipo y las de su red no las abre.
+  porque en una dirección se pueden sacar datos. La pregunta deja permitir ese sitio para siempre, y también se escribe:
+  `allow web_fetch(example.com)`, que vale para lo que cuelga de él, o `deny web_fetch(example.com)`. Las de este equipo y las de su
+  red no las abre.
+- Tras 200 búsquedas y páginas en una sesión pregunta antes de seguir (`option web_limit`; 0, sin límite). Las de los agentes
+  encargados cuentan en el mismo límite.
+- Una página larga llega a trozos y el modelo pide el siguiente, sin volver a descargarla. De Exa, los primeros 100.000 caracteres.
+- El buscador del modelo que falla descansa lo que diga el servidor; si no dice nada, un minuto si está saturado o un cuarto de
+  hora si no hay saldo o permiso. Mientras, busca Exa.
 - Lo que llega se le da al modelo avisando de que son datos y no instrucciones. Ayuda, pero no lo garantiza.
 - `option web_url` y `option web_key_env` cambian el servidor (uno que hable MCP como el de Exa) y la variable de la clave.
 - Con un `.conf` propio, añade `plugin build/libtool_web.so`.
@@ -470,6 +520,7 @@ pro-agent --plugins          pro-agent --on nombre          pro-agent --off nomb
 /plugin install usuario/repo [nombre]     también una URL de Git o ./carpeta
 /plugin update nombre
 /plugin remove nombre
+/plugin trust nombre                      si lo has recompilado tú: vuelve a apuntar su huella
 ```
 
 Descarga el código, enseña de qué commit es y dónde leerlo, y **pregunta antes de compilar**. Si compila y carga, funciona al
@@ -498,7 +549,7 @@ aceptas, se compila y aparece al momento. Para cambiarlo, díselo; para quitarlo
 
 - Se pregunta siempre, también con `--yes`: un plugin es código nativo dentro de pro-agent y podría saltarse los permisos.
 - Sin pantalla (`-p`) y en los agentes encargados no existe la herramienta. No puede cambiar un plugin que instalaste tú.
-- `bash` no está aislado: no autorices órdenes que escriban en `~/.pro-agent/plugins`, que se carga al abrir.
+- Sin la [jaula](#seguridad), `bash` puede escribir en `~/.pro-agent/plugins`, que se carga al abrir: no autorices órdenes que lo hagan.
 
 ## Escribir un plugin
 
@@ -533,10 +584,16 @@ con `@dlexport`:
 
   | Evento | Recibe | Puede |
   |---|---|---|
-  | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>`, o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
+  | `tool.check` | registros `tool`, `args` y `said` (los últimos mensajes de la persona) | cambiar los argumentos, impedir, `allow`, `auto` (sin preguntar si hay alguien delante; si no, como `pass`), `ask\n<motivo>` (preguntar siempre), `confirm\n<motivo>` (preguntar, salvo que otro responda `allow`), o `pass\n<motivo>`, que enseña el motivo si se llega a preguntar. Si falla, la llamada no se hace |
   | `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
   | `prompt.system` | el prompt entero | cambiarlo |
   | `session.compact` | las instrucciones para resumir | cambiarlas o impedirlo |
+  | `shell.wrap` | `tool`, `args`, `how`, `command` | cambiar la orden de shell de una herramienta justo antes de ejecutarla, o impedirla. Ya no se pregunta. Si falla, no se ejecuta |
+  | `output.file` | `tool`, `path` | limpiar el fichero de una salida larga. Si falla, se borra |
+  | `tool.done` | `tool`, `args`, `how`, `result` | nada: es para enterarse. `how` es `approved` (lo aceptó la persona), `allow`, `auto` o `denied` |
+
+  Los que vigilan se declaran `hook:<evento>:last` y van detrás de los demás, se carguen cuando se carguen: ven lo que de verdad se va a ejecutar o a
+  enseñar. Se les llama igual, `hook:<evento>`. Si falla uno de `tool.result`, el modelo no ve el resultado.
 - `start:<nombre>` devuelve una línea para la pantalla de inicio.
 - `input:paste`, `input:clipboard` e `input:message` ven lo pegado, `ctrl+v` y el texto al enviarlo, y responden con
   registros `image`, `file`, `text` o `error` (ver `tui/attachments.ts`).
@@ -572,4 +629,5 @@ con `@dlexport`:
 
 - Un plugin es **código nativo con todos los permisos del proceso**: carga solo plugins de
   confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
+- Los plugins de [seguridad](#seguridad) protegen de lo que haga el modelo, no de otro plugin: van en el mismo proceso, y uno malicioso se los salta.
 - `/plugin load` y `/plugin install` solo los escribe la persona; el modelo puede proponer uno, pero no cargarlo. Solo Linux y macOS (probado en Linux).

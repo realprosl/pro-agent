@@ -27,6 +27,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `complete:list` | pintar la lista de lo que se ofrece. No es `plugin_call`: es su `plugin_view` | registros `item` (`<cuál>\n<lo pintado>`) y `line`; ver `paintList` en `panel.ts` |
 | `button:<nombre>` | un botón al pie (o donde diga `buttons` en la matriz), al que se llega con el tabulador. Con la carga vacía, lo que pone; con `press`, qué hace | el texto, o registros (`open` abre su ventana) |
 | `plugins:<nombre>` | cada vez que se pone o se quita un plugin; la carga son registros `on` y `off` con `<nombre>\n<para qué sirve>` | nada |
+| `hook:<evento>` | algo que hace el núcleo (`tool.check`, `tool.result`, `shell.wrap`, `tool.done`…); con `:last`, detrás de los demás | `pass`, `replace\n<texto>` o `deny\n<motivo>`; la tabla entera está en el README, «Escribir un plugin» |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
 Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,

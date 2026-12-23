@@ -19,6 +19,7 @@ import { offerChoice } from "./choice";
 import { subagentProgram } from "./subagent";
 import { addPlugin, forgetPlugin, pluginAt, pluginPath, removePlugin } from "./registry";
 import { changed } from "./actions";
+import { forgetFingerprint, saveFingerprint } from "./fingerprint";
 
 // Lo que espera confirmación.
 interface Pending { name: string; file: string; folder: string; origin: string; }
@@ -163,10 +164,12 @@ export function settle(name: string, origin: string): Result<string, string> {
     if (update && existsSync(target) == false) renameSync(before, target);
     return err<string>("no se puede escribir en " + pluginsFolder());
   }
+  saveFingerprint(target + "/plugin.so");
   const added = addPlugin(target + "/plugin.so", update && pluginAt(target + "/plugin.so").length > 0, false);
   if (added.isOk() == false) {
     rmSync(target, { recursive: true });
-    if (update) renameSync(before, target);
+    if (update) { renameSync(before, target); saveFingerprint(target + "/plugin.so"); }
+    else forgetFingerprint(name);
     return added;
   }
   rmSync(before, { recursive: true });
@@ -200,6 +203,15 @@ export function uninstallPlugin(name: string): void {
   const loaded: string = pluginAt(folder + "/plugin.so");
   if (loaded.length == 0) forgetPlugin(folder + "/plugin.so");
   const removed = loaded.length > 0 ? removePlugin(loaded) : ok<string, string>(name);
-  if (removed.isOk()) rmSync(folder, { recursive: true });
+  if (removed.isOk()) { rmSync(folder, { recursive: true }); forgetFingerprint(basename(folder)); }
   changed(removed, "quitado");
+}
+
+/** La persona da por bueno un plugin instalado que ha cambiado, y se carga. */
+export function trustPlugin(name: string): void {
+  const folder: string = folderOf(name);
+  const path: string = folder + "/plugin.so";
+  if (folder.length == 0 || existsSync(path) == false) { addEntry("error", "no está instalado con /plugin install: " + name); return; }
+  if (saveFingerprint(path) == false) { addEntry("error", "no se puede apuntar la huella de " + name); return; }
+  changed(addPlugin(path, pluginAt(path).length > 0, false), "se da por bueno como está ahora, y queda cargado");
 }

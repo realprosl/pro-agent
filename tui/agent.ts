@@ -9,9 +9,9 @@ import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVaria
 import { runProcess, cancelProcess, watchErrors } from "./proc";
 import { beginTask, endTask, readStep } from "./task";
 import { draft } from "./ui";
-import { Verdict, checkTool, filterResult, checkCompact } from "./hooks";
+import { Verdict, checkTool, filterResult, checkCompact, wrapShell, cleanFile, tellDone } from "./hooks";
 import { report } from "./progress";
-import { beginOutput, addOutput, endOutput, shorten } from "./output";
+import { beginOutput, addOutput, endOutput, shorten, setReview } from "./output";
 import { subagentArgs, workerVariable, beginSubagent, readSubagent, endSubagent } from "./subagent";
 import { closeSubagent, clearSubagents } from "./subagents";
 import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
@@ -417,14 +417,18 @@ function onModelDone(code: number, errors: string, timedOut: boolean): void {
   nextCall();
 }
 
-function finishCall(result: string): void {
-  let text: string = cleanUtf8(shorten(result).replaceAll(String.fromCharCode(0), ""));
+// `whole`: no se acorta antes de los ganchos, porque uno lo quiere entero (las páginas de internet).
+function finishCall(result: string, whole: boolean = false): void {
+  let text: string = cleanUtf8((whole ? result : shorten(result)).replaceAll(String.fromCharCode(0), ""));
   text = shorten(filterResult(callNames[callPos], callArgs[callPos], text));
   pushRecord("tool", callIds[callPos] + "\n" + text);
   addEntry("result", text);
+  tellDone(callNames[callPos], callArgs[callPos], how, text);
+  how = "denied";
   callPos = callPos + 1;
 }
 
+setReview((path: string): boolean => cleanFile(callPos < callNames.length ? callNames[callPos] : "", path));
 function onToolOutput(chunk: string): void { addOutput(chunk); }
 
 function onToolDone(code: number, errors: string, timedOut: boolean): void {
@@ -436,7 +440,7 @@ function onToolDone(code: number, errors: string, timedOut: boolean): void {
     byModel = false;
     const told = callService("llm:tool", currentCall() + record("result", result));
     if (told.isOk() == false || told.value().length == 0) { if (executeTool()) nextCall(); return; }
-    finishCall(told.value());
+    finishCall(told.value(), true);
   } else finishCall(result.length == 0 ? "(sin salida)" : result);
   nextCall();
 }
@@ -507,9 +511,11 @@ function executeTool(): boolean {
   if (reply.startsWith("exec\n")) {
     const rest: string = reply.substring(5);
     const eol: number = rest.indexOf("\n");
+    const wrapped = wrapShell(name, callArgs[callPos], how, rest.substring(eol + 1));
+    if (wrapped.isOk() == false) { how = "denied"; finishCall("no permitido: " + wrapped.error()); return true; }
     beginOutput();
     phase.set("tool");
-    runShell("exec 2>&1", rest.substring(eol + 1), parseInt(rest.substring(0, eol)), onToolDone);
+    runShell("exec 2>&1", wrapped.value(), parseInt(rest.substring(0, eol)), onToolDone);
     return false;
   }
   if (reply.startsWith("agent\n")) {
@@ -529,6 +535,9 @@ function executeTool(): boolean {
 
 function showCall(): void { addEntry("tool", `${callNames[callPos]} ${callArgs[callPos]}`); }
 
+// Por qué se ejecuta la llamada actual: approved, allow, auto o denied (ver hooks.ts).
+let how: string = "denied";
+
 function describeCall(): void {
   pendingCall.set({ tool: callNames[callPos], args: callArgs[callPos] });
 }
@@ -545,12 +554,13 @@ function decide(): string {
   const verdict: Verdict = checkTool(name, callArgs[callPos], lastSaid());
   callArgs[callPos] = verdict.args;
   describeCall();
+  how = verdict.decision == "auto" ? "auto" : "allow";
   if (verdict.decision == "allow") return "";
   // Sin nadie delante, lo automático es demasiado: hace falta una regla o --yes.
   if (verdict.decision == "auto" && unattended == false) return "";
   if (verdict.decision == "deny") return "no permitido: " + verdict.reason;
-  const normal: boolean = needsConfirmation(name) && allowed.includes(name) == false;
-  if ((verdict.decision == "pass" || verdict.decision == "auto") && normal == false) return "";
+  const normal: boolean = (needsConfirmation(name) || verdict.decision == "confirm") && allowed.includes(name) == false;
+  if (verdict.decision != "ask" && normal == false) return "";
   if (unattended) return "no permitido: " + (verdict.reason.length > 0 ? verdict.reason + " y " : "") + "nadie puede autorizarlo";
   askReason.set(verdict.reason);
   // Contra lo que se pregunta siempre no vale recordar nada.
@@ -577,7 +587,7 @@ function nextCall(): void {
     const verdict: string = decide();
     if (verdict == "ask") { question.set(question.peek() + 1); phase.set("confirm"); return; }   // se ve en la pregunta
     showCall();
-    if (verdict.length > 0) { finishCall(verdict); continue; }
+    if (verdict.length > 0) { how = "denied"; finishCall(verdict); continue; }
     if (execute() == false) return;
   }
   // Lo escrito mientras tanto entra antes de la siguiente respuesta.
@@ -624,12 +634,14 @@ export function answerConfirmation(choice: string, id: number): void {
   if ((choice == "a" || choice == "p") && offer.peek().length == 0) return;
   showCall();
   if (choice == "n") {
+    how = "denied";
     finishCall("el usuario no ha permitido ejecutarlo");
     nextCall();
     return;
   }
   if (choice == "a") remember("session");
   if (choice == "p") remember("project");
+  how = "approved";
   if (execute()) nextCall();
 }
 

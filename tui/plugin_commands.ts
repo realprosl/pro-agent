@@ -11,7 +11,7 @@ import { takeRecords } from "./attachments";
 import { showWindow } from "./panels";
 import { openChoice } from "./choice";
 import { awaitCallback, takeCallback } from "./callback";
-import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin } from "./plugin_install";
+import { installPlugin, confirmInstall, discardInstall, updatePlugin, uninstallPlugin, trustPlugin } from "./plugin_install";
 import { changed, perform, turn } from "./actions";
 import { refreshSystem } from "./system";
 import { addPlugin, removePlugin, pluginList, pluginPath, callService, hasService, selectModel, savedModel, pluginModels, commandNames, toolNames } from "./registry";
@@ -46,7 +46,8 @@ export function pluginCommand(text: string): void {
   if (words[0] == "discard") { discardInstall(); return; }
   if (words[0] == "update" && rest.length > 0) { updatePlugin(rest); return; }
   if (words[0] == "remove" && rest.length > 0) { uninstallPlugin(rest); return; }
-  addEntry("error", "uso: /plugin · /plugin on nombre · /plugin off nombre · /plugin install usuario/repo [nombre] · /plugin update nombre · /plugin remove nombre\n/plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
+  if (words[0] == "trust" && rest.length > 0) { trustPlugin(rest); return; }
+  addEntry("error", "uso: /plugin · /plugin on nombre · /plugin off nombre · /plugin install usuario/repo [nombre] · /plugin update nombre · /plugin remove nombre · /plugin trust nombre\n/plugin load ruta.so [--replace] · /plugin reload nombre · /plugin unload nombre");
 }
 
 export function hasCommand(name: string): boolean { return hasService("command:" + name); }

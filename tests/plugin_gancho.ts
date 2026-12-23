@@ -12,5 +12,6 @@ import { parseTranscript } from "../common";
     if (values[1].includes("corto.txt")) return ok("replace\n" + values[1].replaceAll("corto.txt", "notas.md"));
     return ok("pass");
   }
+  if (values[2].includes("resultado-roto")) return err<string>("el gancho se ha roto");
   return ok(values[2].includes("contraseña") ? "replace\n" + values[2].replaceAll("contraseña", "********") : "pass");
 }
