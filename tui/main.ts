@@ -23,7 +23,7 @@ import { loadLayout, misplaced } from "./layout";
 import { loadShortcuts } from "./shortcuts";
 import { syncPanels } from "./panels";
 import { refreshButtons } from "./buttons";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels, pluginNames } from "./registry";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels, pluginNames, hasHook } from "./registry";
 import { phase, setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
@@ -184,6 +184,7 @@ const start: string = pluginViewOf("view:start", "terminal", toolNames().split("
 if (start.length > 0) addEntry("view", start);
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
+if (hasService("tool:bash") && hasHook("tool.check") == false && hasHook("shell.wrap") == false) addEntry("info", "sin permissions ni sandbox: nadie mira lo que ejecuta bash, y tiene todos tus permisos");
 if (headless == false && lines == false) {
   for (const bad of loadShortcuts()) addEntry("error", bad);
   const wrong: string = loadLayout();

@@ -7,6 +7,7 @@ import { signal } from "easy-ui/ui";
 import { line } from "../views";
 import { option, record } from "../common";
 import { pluginsFolder } from "../paths";
+import { fingerprintProblem } from "./fingerprint";
 import { clearQuotas } from "./usage";
 import { loadPlugin, unloadPlugin, pluginDescribe, pluginName, pluginProvides, pluginSchema, pluginView, hasView, configurePlugin, callPlugin } from "../host";
 
@@ -57,9 +58,13 @@ export function servicesOf(prefix: string): string[] {
 }
 
 export function hasService(service: string): boolean { return findService(service) >= 0; }
+// Los que se declaran "hook:<evento>:last" van detrás de los demás, se carguen cuando se carguen: así los que vigilan
+// ven lo que de verdad se va a ejecutar o a enseñar.
 export function hookPlugins(event: string): number[] {
-  return plugins.filter((p: Plugin): boolean => p.services.includes("hook:" + event)).map((p: Plugin): number => p.handle);
+  const offering = (service: string): number[] => plugins.filter((p: Plugin): boolean => p.services.includes(service)).map((p: Plugin): number => p.handle);
+  return [...offering("hook:" + event), ...offering("hook:" + event + ":last")];
 }
+export function hasHook(event: string): boolean { return hookPlugins(event).length > 0; }
 export function callPluginHandle(handle: number, service: string, payload: string): Result<string, string> { return callPlugin(handle, service, payload); }
 
 // Tokens que admite el modelo; 0 si no se sabe.
@@ -284,6 +289,8 @@ export function reapplyModel(): string {
 }
 
 function openPlugin(path: string): Result<Plugin, string> {
+  const altered: string = fingerprintProblem(path);
+  if (altered.length > 0) return err<Plugin>(altered);
   const loaded = loadPlugin(path);
   if (loaded.isOk() == false) return err<Plugin>(loaded.error());
   const handle: number = loaded.value();
