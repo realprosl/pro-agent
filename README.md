@@ -29,6 +29,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
 | `/` y `@` | enseñan lo que se puede poner: órdenes, modelos detrás de `/model`, skills detrás de `/skill` y ficheros detrás de `@`. `↑`/`↓` mueven la marca, `tab` la escribe, `enter` la elige y `esc` cierra la lista (en el navegador también se pulsa, y no hay `tab`) |
 | `ctrl+p` | poner y quitar plugins |
+| `alt+`letra | quita o pone uno (ver [Poner y quitar plugins](#poner-y-quitar-plugins)) |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
@@ -57,7 +58,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `grid.ts` y `shortcuts.ts` (los atajos de los plugins), `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -381,6 +382,25 @@ echo "resume el README" | pro-agent > resumen.md
 Con un terminal delante, los permisos se contestan escribiendo; con una tubería nadie puede autorizar y se deniegan (`--allow` y `--yes` siguen
 valiendo). Al quitar la última de las dos, o volver a poner una, pro-agent cambia de un modo a otro y sigue la misma sesión
 (con `--no-session` empieza otra). Para una sola petición sin quitar nada, `-p`.
+
+Los que más cambies pueden tener su **atajo**, que los quita y, al repetirlo, los vuelve a poner. De serie, en `tui.conf`:
+
+```
+key alt+g git
+key alt+a agents
+key alt+s status
+key alt+u usage
+key alt+t conversation
+key alt+i prompt
+key alt+r reset              # vuelve a poner los que tienen atajo
+
+key f2 git agents status     # varios a la vez
+```
+
+Valen `alt+`letra o número, `ctrl+`letra si está libre y `f1` a `f12`; la ventana enseña el de cada uno. Hacen lo mismo que ella: al
+quitarlo se va también lo que hace, y se recuerda. Si no hay `conversation` ni `prompt` se pasa a [la línea de órdenes](#por-la-entrada-y-la-salida),
+donde no hay atajos: se vuelve con `/plugin on prompt`. En un Mac, el terminal tiene que mandar la tecla opción como `alt`, o usa las `f`; en el
+navegador, las que él no se quede.
 
 La ventana es también un plugin, `manager` (`plugins/manager.ts`). Si la quitas, o te quedas sin algo que necesitas:
 

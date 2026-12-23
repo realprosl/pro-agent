@@ -5,7 +5,7 @@ import { record } from "../../common";
 import { useMainWidth } from "../subagents";
 import { enWeb } from "../estilos";
 import { askInput } from "../attachments";
-import { hasService, pluginKeys, pluginsVersion } from "../registry";
+import { Shortcut, hasService, pluginKeys, pluginsVersion, shortcuts } from "../registry";
 import { flag, inputData, tell } from "../pieces";
 import { rawKey } from "../panels";
 import { draft, insertText } from "../ui";
@@ -30,7 +30,7 @@ function forList(key: string): boolean {
 
 // Las que son del núcleo o de otro plugin, aunque se esté escribiendo.
 function reserved(key: Key): boolean {
-  return ["escape", "pageup", "pagedown", "tab", "ctrl+o", "ctrl+b", ...pluginKeys.peek()].some((name: string): boolean => isKey(key, name));
+  return ["escape", "pageup", "pagedown", "tab", "ctrl+o", "ctrl+b", ...pluginKeys.peek(), ...shortcuts().map((s: Shortcut): string => s.key)].some((name: string): boolean => isKey(key, name));
 }
 
 export function Entrada(): View {

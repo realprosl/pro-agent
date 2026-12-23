@@ -429,7 +429,8 @@ export function tellCatalog(): void {
   if (names.length == 0) return;
   const payload: string = pluginCatalog().map((row: string): string => {
     const parts: string[] = row.split("\t");
-    return record(parts[0], parts[1] + "\n" + parts[2]);
+    const keys: string[] = bound.filter((s: Shortcut): boolean => s.names.includes(parts[1])).map((s: Shortcut): string => s.key + " · ");
+    return record(parts[0], parts[1] + "\n" + keys.join("") + parts[2]);
   }).join("");
   for (const name of names) callService("plugins:" + name, payload);
 }
@@ -491,6 +492,16 @@ export function loadInstalled(): string[] {
   return problems;
 }
 
+// Los atajos que quitan y ponen plugins (key). Los lee shortcuts.ts.
+export interface Shortcut { key: string; names: string[]; }
+let bound: Shortcut[] = [];
+let keyRows: string[] = [];
+let keyRowsWhere: string[] = [];
+export function keyLines(): string[] { return keyRows; }
+export function keyWhere(): string[] { return keyRowsWhere; }
+export function setShortcuts(all: Shortcut[]): void { bound = all; }
+export function shortcuts(): Shortcut[] { return bound; }
+
 // Las líneas de la matriz de la pantalla (columns, row, narrow) y dónde están. Las lee layout.ts.
 let matrix: string[] = [];
 let matrixWhere: string[] = [];
@@ -526,6 +537,9 @@ function readConfig(path: string): Result<string[], string> {
     } else if (command == "columns" || command == "row" || command == "narrow") {
       matrix.push(line.split("#")[0].replaceAll("\t", " "));
       matrixWhere.push(basename(path) + ":" + numberToString(at));
+    } else if (command == "key") {
+      keyRows.push(line.split("#")[0].replaceAll("\t", " "));
+      keyRowsWhere.push(basename(path) + ":" + numberToString(at));
     } else if (command == "allow" || command == "ask" || command == "deny") {
       options = options + command + "=" + rest + "\n";
     } else {
