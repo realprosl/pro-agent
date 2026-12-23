@@ -11,7 +11,7 @@
 //                     algo del proyecto
 //   hook:tool.result  saca el texto de la respuesta de Exa
 //   secrets:web       la variable con la clave, que bash no debe ver
-import process from "estatic:process";
+import { keyValue } from "../keys";
 import { parseInt } from "estatic:number";
 import JSON from "estatic:json";
 import { jsonArrayGet, jsonArrayLength, jsonAsBool, jsonAsString, jsonEscape, jsonIsArray, jsonIsBool, jsonIsObject, jsonIsString, jsonObjectGet } from "estatic:json";
@@ -48,7 +48,7 @@ let known: string[] = [];       // direcciones que han salido en lo leído
 }
 
 function request(tool: string, args: string): Result<string> {
-  const key: string = keyEnv == "none" ? "" : process.env[keyEnv] ?? "";
+  const key: string = keyEnv == "none" ? "" : keyValue(keyEnv);
   const headers: string[] = ["Accept: application/json, text/event-stream"];
   if (key.length > 0) headers.push("x-api-key: " + key);
   return post("web", address, headers, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + args + "}}", 60);

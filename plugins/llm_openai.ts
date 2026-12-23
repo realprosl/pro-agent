@@ -43,6 +43,7 @@ import { jsonEscape, jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonAsString,
 import { parseFloat } from "estatic:number";
 import { option, parseTranscript, record } from "../common";
 import { ask, providerOf, told } from "../search/native";
+import { keyValue } from "../keys";
 
 let model: string = "";
 let baseUrl: string = "https://api.deepseek.com";
@@ -113,7 +114,7 @@ function webTool(payload: string): Result<string> {
   const parsed = parseTranscript(payload);
   if (provider.length == 0 || keyEnv == "none" || parsed.isOk() == false) return ok("");
   const values: string[] = parsed.value().contents;
-  return ok(values.length > 2 ? told(provider, baseUrl, values[0], values[2]) : ask(provider, baseUrl, process.env[keyEnv] ?? "", values[0], values[1]));
+  return ok(values.length > 2 ? told(provider, baseUrl, values[0], values[2]) : ask(provider, baseUrl, keyValue(keyEnv), values[0], values[1]));
 }
 
 function quoted(s: string): string { return "\"" + jsonEscape(s) + "\""; }
@@ -159,8 +160,8 @@ function forgetBody(): void {
 function request(payload: string): Result<string> {
   let key: string = "";
   if (keyEnv != "none") {
-    key = process.env[keyEnv] ?? "";
-    if (key.length == 0) return err<string>("falta la variable de entorno " + keyEnv);
+    key = keyValue(keyEnv);
+    if (key.length == 0) return err<string>("falta la variable de entorno " + keyEnv + " (o ponla aquí con /models key)");
   }
   const parsed = parseTranscript(payload);
   if (parsed.isOk() == false) return err<string>(parsed.error());

@@ -112,6 +112,10 @@ Para elegir uno de la lista de un proveedor: `/model`, `más…`, el proveedor y
 
 - Conoce DeepSeek, OpenAI, Gemini, OpenRouter, Groq, Mistral, xAI, Together, Ollama y LM Studio (`models/catalog.ts`), y añade
   el de la configuración y los de los modelos guardados. La clave se lee de su variable (`DEEPSEEK_API_KEY`, `GROQ_API_KEY`…).
+- **Si falta la clave**, al elegir el proveedor o el modelo sale una ventana para pegarla, y al guardarla sigue donde ibas. También con
+  `/models key [proveedor]`, para cambiarla, y `/models key proveedor remove`, para quitarla. Queda en `~/.pro-agent/keys`, **sin cifrar**,
+  en un fichero que solo lee tu usuario. No pasa por la conversación ni llega al entorno de `bash`. Una variable exportada manda sobre ella.
+  En un móvil no hay dónde escribirla: hazlo desde un equipo con teclado.
 - Si hay más de 40, deja la orden escrita: sigue escribiendo trozos del nombre y la lista se va quedando con los que encajan.
 - No salen los que por el nombre no son para conversar (voz, imagen, embeddings). El contexto se guarda si el proveedor lo dice.
 
@@ -127,7 +131,7 @@ El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambia
 ```
 
 - Al abrir: `pro-agent --model local` (vale también con `-p`). `pro-agent --models` enseña los guardados.
-- `key` es el **nombre** de la variable de entorno donde está la clave, nunca la clave; sin `key`, no se manda ninguna.
+- `key` es el **nombre** de la variable de la clave, nunca la clave; sin `key`, no se manda ninguna.
   `bash` no ve esas variables. Sin `url` se usa el proveedor de la configuración. También vale `thinking=off`.
 - `base` es el de `tui.conf`, o el de las variables `OPENAI_*`, que mandan sobre el de por defecto.
 - Con un nombre que no está guardado, `/model` y `--model` cambian solo el modelo y siguen con el mismo proveedor.
@@ -198,7 +202,7 @@ Sin bubblewrap, o si el sistema no le deja (Ubuntu 24.04 lo limita), se avisa al
 sin jaula no hay `bash`. Los demás plugins no van en ella: ver [Límites](#límites-y-seguridad).
 
 **Las claves** que se reconocen son las de formas conocidas (OpenAI, GitHub, AWS, Google, Slack…), las líneas `NOMBRE_TOKEN=…` de un `.env`, las de
-`usuario:clave@` en una dirección, las privadas en PEM y las que hay en tu entorno. El modelo ve `[CLAVE-TAPADA]`, y no puede escribir eso en un
+`usuario:clave@` en una dirección, las privadas en PEM, las que hay en tu entorno y las guardadas en `~/.pro-agent/keys`. El modelo ve `[CLAVE-TAPADA]`, y no puede escribir eso en un
 fichero, porque borraría la de verdad. Una que no se parezca a nada se escapa: para un fichero concreto, `deny read(…)`.
 
 **Lo de fuera** es lo que devuelven `web_search`, `web_fetch`, los agentes encargados (`option untrusted_tools`) y las órdenes de `bash` que usan la red,
@@ -622,7 +626,7 @@ con `@dlexport`:
 - Un plugin también puede actuar por su cuenta: `boot:<nombre>` se llama al arrancar o cargarlo, `key:<tecla>` cuando
   se pulsa (`key:escape` va antes que cancelar) y `event:<nombre>` cuando dice algo un proceso suyo. Responden con
   registros: `start` ejecuta el servicio `worker:<nombre>` (suyo o de otro plugin) en otro proceso, `run` una orden (sin las claves en su entorno), `stop` lo para, y
-  `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla, `refresh` repinta su panel y `open` y `close` son para su ventana. Ver `tui/actions.ts` y, de ejemplo,
+  `command` hace una orden, `status`, `insert`, `send`, `notice` y `error` llegan a la pantalla, `refresh` repinta su panel y `open` y `close` son para su ventana. Ver `tui/actions.ts` y, de ejemplo,
   `plugins/voice.ts`.
 
 ## Límites y seguridad

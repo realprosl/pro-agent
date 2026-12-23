@@ -42,6 +42,7 @@ Los registros se hacen con `record(tipo, texto)` y se concatenan:
 
 - `run` con `<nombre>\n<orden de shell>`: lanza un proceso en segundo plano; lo que escriba llega a `event:<nombre>`.
 - `refresh` con `<nombre>`: vuelve a pintar ese panel. `open` y `close`: su ventana.
+- `command` con una orden (`/model local`): la hace, como si la escribiera la persona.
 - `insert` (texto en la entrada), `send` (mensaje para el modelo), `status` (texto corto de estado), `notice`, `error`.
 - `on` y `off` con `<nombre>`: pone o quita ese plugin.
 

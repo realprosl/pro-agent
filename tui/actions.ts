@@ -9,6 +9,7 @@
 //   refresh  "<nombre>": vuelve a pintar ese panel suyo (ver panels.ts)
 //   open / close  "<nombre>": abre o cierra esa ventana suya
 //   on / off  "<nombre>": pone o quita un plugin, y se acuerda
+//   command  una orden, con su "/": como si la escribiera la persona
 //   notice / error   un aviso
 //
 // Cada línea que escribe un proceso llega al servicio event:<nombre> como "line\\n<texto>",
@@ -24,6 +25,14 @@ import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
 import { refreshButtons } from "./buttons";
 import { misplaced } from "./layout";
 import { insertText, activity } from "./ui";
+
+// Hace una orden. La pone main.ts: commands.ts usa este fichero.
+let runOrder: (line: string) => void = (line: string): void => {};
+export function setRunner(run: (line: string) => void): void { runOrder = run; }
+function order(line: string): void {
+  const run = runOrder;
+  if (line.startsWith("/")) run(line);
+}
 
 // En la vuelta siguiente (por qué, en commands.ts).
 export function performSoon(records: string): void { setTimeout(() => { perform(records); }, 0); }
@@ -48,6 +57,7 @@ export function perform(records: string): void {
     else if (kind == "on" || kind == "off") turns.push(kind + "\n" + name);
     else if (kind == "status") activity.set(value);
     else if (kind == "insert") insertText(value);
+    else if (kind == "command") order(value);
     else if (kind == "send") submitSoon(value, []);
     else addEntry(kind == "error" ? "error" : "info", value);
   }
