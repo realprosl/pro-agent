@@ -9,6 +9,7 @@
 import { readFileSync, writeFileSync } from "estatic:fs";
 import { parseTranscript } from "../common";
 import { cover, environmentSecrets, hidden, secretsIn } from "../guard/secrets";
+import { storedValues } from "../keys";
 
 const maxSeen: number = 500;
 let seen: string[] = [];      // las del entorno y las que se han ido tapando
@@ -22,8 +23,11 @@ let fixed: number = 0;        // cuántas son del entorno
   return ok("");
 }
 
+// Las guardadas se leen cada vez: se pueden poner en marcha.
+function known(): string[] { return [...seen, ...storedValues().filter((value: string): boolean => seen.includes(value) == false)]; }
+
 function clean(text: string): string {
-  const found: string[] = secretsIn(text, seen);
+  const found: string[] = secretsIn(text, known());
   for (const value of found) { if (seen.includes(value) == false) seen.push(value); }
   if (seen.length > maxSeen) seen = [...seen.slice(0, fixed), ...seen.slice(seen.length - (maxSeen - Math.min(fixed, maxSeen)))];
   return cover(text, found);
@@ -34,7 +38,7 @@ function check(tool: string, args: string): string {
   if (["read", "grep", "glob"].includes(tool)) return "pass";
   if (args.includes("-----BEGIN ") && args.includes("PRIVATE KEY-----")) return "ask\nlleva una clave privada";
   // En el JSON, las comillas y los saltos van con barra: separados se reconocen mejor.
-  return secretsIn(args.replaceAll("\\n", "\n").replaceAll("\\\"", "\""), seen).length > 0 ? "ask\nlleva una clave" : "pass";
+  return secretsIn(args.replaceAll("\\n", "\n").replaceAll("\\\"", "\""), known()).length > 0 ? "ask\nlleva una clave" : "pass";
 }
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {

@@ -4,8 +4,8 @@ import JSON from "estatic:json";
 import { spawnSync } from "estatic:child_process";
 import { jsonObjectGet, jsonAsString, jsonIsString, jsonIsObject } from "estatic:json";
 
-// La clave llega a curl por su entrada: en los argumentos la vería cualquiera con ps.
-const upload: string = "cd \"$1\" && printf 'header = \"Authorization: Bearer %s\"\\n' \"$(printenv \"$2\")\" | curl -K - -sS --connect-timeout 5 --max-time 30 -F 'file=@dictado.wav;type=audio/wav' -w '\\n%{http_code}' \"$3\"";
+// La clave llega a curl por su entrada: en los argumentos la vería cualquiera con ps. Es la exportada o la guardada (keys.ts).
+const upload: string = "cd \"$1\" && printf 'header = \"Authorization: Bearer %s\"\\n' \"$(printenv \"$2\" || sed -n \"s/^$2=//p\" \"$HOME/.pro-agent/keys\")\" | curl -K - -sS --connect-timeout 5 --max-time 30 -F 'file=@dictado.wav;type=audio/wav' -w '\\n%{http_code}' \"$3\"";
 
 function field(value: constRef<JsonValue>, name: string): string {
   if (jsonIsObject(value) == false) return "";

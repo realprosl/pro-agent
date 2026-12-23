@@ -18,7 +18,8 @@ import { startLines as readLines, tickLines } from "./line_mode";
 import { restart } from "./restart";
 import { setProject, useTerminal } from "./ui";
 import { resumeCallback, setWeb } from "./plugin_commands";
-import { bootPlugins, doTurns } from "./actions";
+import { bootPlugins, doTurns, setRunner } from "./actions";
+import { runCommand } from "./commands";
 import { loadLayout, misplaced } from "./layout";
 import { loadShortcuts } from "./shortcuts";
 import { syncPanels } from "./panels";
@@ -171,6 +172,7 @@ if (existsSync("AGENTS.md")) {
 }
 setBasePrompt(system);
 system = refreshSystem();
+setRunner(runCommand);
 setProject(cwd, process.env["HOME"] ?? "");
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
 if (resume && resumeSession(system)) {

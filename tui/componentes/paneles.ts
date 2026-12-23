@@ -1,5 +1,6 @@
 // Los paneles de los plugins: el borde y el sitio los pone el core; lo de dentro, el plugin.
-import { Key, View, component, useEffect, useFocus, useScreenSize, FILL, Box, Column, Lines, Modal, Empty, Button, Text } from "easy-ui/ui";
+import { Key, View, component, useEffect, useFocus, usePaste, useScreenSize, FILL, Box, Column, Lines, Modal, Empty, Button, Text } from "easy-ui/ui";
+import { makeKey } from "easy-ui/lib/keys";
 import { phase } from "../agent";
 import { performSoon } from "../actions";
 import { clase, enWeb } from "../estilos";
@@ -30,12 +31,15 @@ export function Ventana(): View {
 }
 
 function Contenido(panel: Panel): View {
-  useFocus((key: Key): boolean => {
+  const forward = (key: Key): boolean => {
     if (key.name == "escape") return false;
     const asked: string = typeInWindow(key);
     if (asked.length > 0) performSoon(asked);
     return true;
-  });
+  };
+  useFocus(forward);
+  // En el navegador lo pegado no llega como una tecla.
+  usePaste((text: string): boolean => forward(makeKey("paste", text)));
   const lines: string[] = panel.lines.get();
   const html: Transcript = enWeb() ? readPieces(windowHtml(panel)) : new Transcript();
   if (html.roles.length == 0) return Lines(lines);

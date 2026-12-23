@@ -5,10 +5,10 @@
 //   worker:voice-deep    "send|insert\n<carpeta>": transcribe la grabación, en otro proceso, y la borra
 //   event:voice-deep     lo que va diciendo ese proceso
 //   secrets:voice-deep   la variable con la clave, que bash no debe ver
-import process from "estatic:process";
 import { rmSync } from "estatic:fs";
 import { option, record, parseTranscript } from "../common";
 import { line } from "../views";
+import { keyValue } from "../keys";
 import { hasProgram, deepChosen, chooseDeep, voiceFolder } from "../voice/setup";
 import { spoken } from "../voice/record";
 import { deepTranscribe } from "../voice/deep";
@@ -50,7 +50,7 @@ function told(event: string): string {
 function command(text: string): Result<string> {
   if (text == "off") return chooseDeep(false) ? ok("done\nDictado: vuelve a transcribir Whisper, en tu equipo") : err<string>("no se puede escribir en " + voiceFolder());
   if (text.length > 0 && text != "on") return err<string>("uso: /voice-deep · /voice-deep off");
-  if ((process.env[keyEnv] ?? "").length == 0) return err<string>("falta la variable de entorno " + keyEnv);
+  if (keyValue(keyEnv).length == 0) return err<string>("falta la variable de entorno " + keyEnv);
   if (hasProgram("curl") == false) return err<string>("falta curl");
   const before: boolean = deepChosen();
   if (chooseDeep(true) == false) return err<string>("no se puede escribir en " + voiceFolder());

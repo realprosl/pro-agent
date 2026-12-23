@@ -7,7 +7,7 @@ import { enWeb } from "../estilos";
 import { askInput } from "../attachments";
 import { Shortcut, hasService, pluginKeys, pluginsVersion, shortcuts } from "../registry";
 import { flag, inputData, tell } from "../pieces";
-import { rawKey } from "../panels";
+import { openWindow, rawKey } from "../panels";
 import { draft, insertText } from "../ui";
 import { accept, moveSuggestion, suggestions } from "../completion";
 import { Pieza } from "./pieza";
@@ -47,6 +47,8 @@ function Campo(): View {
   // Lo pegado: primero el plugin de los adjuntos (¿una ruta?, ¿un texto enorme?); si tiene varias
   // líneas, aquí; y si no, va donde esté el cursor.
   usePaste((text: string): boolean => {
+    // Con una ventana abierta es para ella: puede ser una clave.
+    if (openWindow.peek().length > 0) return false;
     if (askInput("input:paste", text)) return true;
     if (text.trimEnd().includes("\n") == false) return false;
     insertText(text);

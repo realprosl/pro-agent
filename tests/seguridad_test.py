@@ -135,6 +135,10 @@ a = Agent(config("claves", ["guard_secrets", "guard_injection", "limits", "check
 r, q = a.script(["read", {"path": ".env"}], bash("cat .env"), ["grep", {"pattern": "TOKEN"}], bash("printf '%s\\n' zanahoria-secreta-1"), answers="y")
 check("el modelo no ve las claves", all(token not in x and "zanahoria" not in x for x in r) and r[0].strip() == "NOMBRE=ana\nAPI_TOKEN=[CLAVE-TAPADA]" and "[CLAVE-TAPADA]" in r[2] and r[3] == "[CLAVE-TAPADA]\n", r)
 check("una llamada con una clave se pregunta", len(q) == 1 and "lleva una clave" in q[0], q)
+# Las guardadas en pro-agent, aunque se pongan ya en marcha y no se parezcan a ninguna.
+put(home + "/.pro-agent/keys", "GROQ_API_KEY=berenjena-guardada-1\n")
+r, q = a.script(bash("printf '%s\\n' berenjena-guardada-1"), answers="y"); os.remove(home + "/.pro-agent/keys")
+check("ni las guardadas", r[0] == "[CLAVE-TAPADA]\n", r)
 r, q = a.script(["write", {"path": ".env", "content": "NOMBRE=eva\nAPI_TOKEN=[CLAVE-TAPADA]\n"}])
 check("y no la puede borrar al reescribir el fichero", "no permitido" in r[0] and token in read(work + "/.env"), r)
 put(work + "/grande.txt", ("x" * 99 + "\n") * 500)
