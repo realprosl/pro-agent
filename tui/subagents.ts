@@ -3,6 +3,7 @@
 import { Signal, signal, useScreenSize } from "easy-ui/ui";
 import { charStart } from "../common";
 import { panelRows } from "./panels";
+import { hasService, pluginsVersion } from "./registry";
 
 export interface Subagent {
   id: number;
@@ -49,7 +50,8 @@ export function barWidth(columns: number): number {
 
 // Las que ocupa ahora.
 export function sidebarWidth(columns: number): number {
-  return subagents.get().length > 0 || panelRows("right") > 0 ? barWidth(columns) : 0;
+  pluginsVersion.get();
+  return (subagents.get().length > 0 && hasService("view:agents")) || panelRows("right") > 0 ? barWidth(columns) : 0;
 }
 
 // Lo que queda para la conversación.

@@ -6,9 +6,9 @@ body{padding:0}
 .cabecera{padding:.7rem 1.25rem;border-bottom:1px solid var(--ui-selection);flex:none}
 .cuerpo{flex:1 1 0!important;min-height:0;align-items:stretch}
 .principal{height:100%;align-items:center;padding:0 1.25rem .6rem}
-.principal>*,.principal>ui-c>*{width:100%;max-width:var(--lectura)!important}
+.principal>*,.principal>ui-c>*,.principal>ui-c>ui-c>*{width:100%;max-width:var(--lectura)!important}
 .conversacion{flex:1 1 0!important;min-height:0;max-width:none!important;padding:1.25rem 0;display:flex;flex-direction:column;gap:.55rem;align-items:center}
-.conversacion>ui-c>*{width:100%;max-width:var(--lectura)!important;flex:none}
+.conversacion>ui-c>*,.conversacion>ui-c>ui-c>*{width:100%;max-width:var(--lectura)!important;flex:none}
 .usuario{align-self:center;margin:.6rem 0;width:100%;align-items:flex-end!important}
 .usuario>.ui-text{background:var(--ui-selection);padding:.55rem .95rem;border-radius:1.1rem 1.1rem .25rem 1.1rem;max-width:85%}
 .respuesta{gap:.35rem;line-height:1.6}

@@ -42,8 +42,9 @@ function findService(service: string): number {
     for (const plugin of (chosenOne.length > 0 ? chosenOne : all).slice(0, 1)) { if (plugin.services.includes(service)) return plugin.handle; }
     return -1;
   }
-  for (const plugin of plugins) { if (plugin.services.includes(service)) return plugin.handle; }
-  return -1;
+  // De una parte de la pantalla manda el último: se puede cambiar sin quitar el que había.
+  const all: Plugin[] = plugins.filter((p: Plugin): boolean => p.services.includes(service));
+  return all.length == 0 ? -1 : all[service.startsWith("view:") ? all.length - 1 : 0].handle;
 }
 
 // Los nombres que hay detrás de un prefijo ("tool:", "command:", "prompt:").
@@ -94,8 +95,7 @@ export function commandDetail(name: string): string {
 }
 
 // Cambia cada vez que se carga o se quita un plugin.
-let version: number = 0;
-export function pluginsVersion(): number { return version; }
+export const pluginsVersion = signal<number>(0);
 
 /** Lo que se puede poner según lo escrito (servicios "complete:…"). Si dos plugins ofrecen el mismo, vale el último. */
 export function completions(payload: string): string[] {
@@ -300,6 +300,10 @@ function missingModel(list: Plugin[]): boolean {
   return has("llm:request") == false || has("llm:event") == false;
 }
 
+// Los que pueden ofrecer varios. Los ganchos se encadenan, los modelos se eligen, y de lo que completa y de las
+// partes de la pantalla manda el último.
+function shared(service: string): boolean { return ["hook:", "llm:", "complete:", "view:"].some((start: string): boolean => service.startsWith(start)); }
+
 // Carga un plugin, también con el agente en marcha. Con `replace` ocupa el sitio
 // de los que ofrecen lo mismo. Si algo falla, todo queda como estaba.
 export function addPlugin(path: string, replace: boolean, starting: boolean): Result<string, string> {
@@ -311,9 +315,7 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   let placed: boolean = false;
   for (const plugin of plugins) {
     let clash: string = plugin.name == fresh.name ? "el nombre " + fresh.name : "";
-    // Los ganchos se encadenan: puede haber varios del mismo evento. Y varios modelos; y
-    // de lo que completa, manda el último.
-    for (const service of fresh.services) { if (service.startsWith("hook:") == false && service.startsWith("llm:") == false && service.startsWith("complete:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
+    for (const service of fresh.services) { if (shared(service) == false && plugin.services.includes(service)) clash = "el servicio " + service; }
     if (clash.length == 0) { next.push(plugin); continue; }
     if (replace == false) {
       unloadPlugin(fresh.handle);
@@ -325,7 +327,7 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   }
   if (placed == false) next.push(fresh);
   plugins = next;
-  version = version + 1;
+  pluginsVersion.set(pluginsVersion.peek() + 1);
   for (const plugin of old) unloadPlugin(plugin.handle);
   // Cargarlo a mano es volver a ponerlo.
   if (starting == false) forgetOff(path);
@@ -367,7 +369,7 @@ export function removePlugin(name: string): Result<string, string> {
   if (next.length == plugins.length) return err<string>("no hay ningún plugin " + name);
   const old: Plugin[] = plugins.filter((p: Plugin): boolean => p.name == name);
   plugins = next;
-  version = version + 1;
+  pluginsVersion.set(pluginsVersion.peek() + 1);
   for (const plugin of old) unloadPlugin(plugin.handle);
   return ok(name);
 }

@@ -17,7 +17,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 
 | Servicio | Cuándo se llama | Responde |
 |---|---|---|
-| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`) u `open\n<ventana>` |
+| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>` o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit` o los de abajo) |
 | `tool:<nombre>` | el modelo usa la herramienta; la carga son sus argumentos en JSON (`field(carga, "x")`) | `done\n<resultado>` o `exec\n<segundos>\n<orden>` |
 | `panel:right:<nombre>` | pintar un panel en la barra derecha (`panel:bottom:` lo pone encima de la entrada) | `paintPanel(título, Componente, carga)` |
 | `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
@@ -43,6 +43,31 @@ Los registros se hacen con `record(tipo, texto)` y se concatenan:
 - `refresh` con `<nombre>`: vuelve a pintar ese panel. `open` y `close`: su ventana.
 - `insert` (texto en la entrada), `send` (mensaje para el modelo), `status` (texto corto de estado), `notice`, `error`.
 - `on` y `off` con `<nombre>`: pone o quita ese plugin.
+
+## Las partes de la pantalla
+
+La pantalla la componen los plugins: cada parte es un servicio `view:`. El núcleo le da sitio y los datos; **si no hay plugin, esa parte
+no se ve ni funciona**. Si hay varios para la misma, manda el último, y al quitarlo vuelve el de antes.
+
+| Servicio | Qué es | De serie | Qué recibe, además de `width` |
+|---|---|---|---|
+| `view:message` | un mensaje de la conversación | `conversation` | `kind`, `text`, `view` (lo que enseña el plugin de esa herramienta), `expanded` |
+| `view:input` | la entrada | `prompt` | `draft`, `above`, `attached`, `model`, `folder`, `focused` y el estado |
+| `view:ask` | la pregunta de un permiso | `ask` | `id`, `tool`, `args`, `view`, `reason`, `rules`, `expanded`, `height` |
+| `view:choice` | una lista para elegir | `choose` | `title`, `position`, `option` (`<nombre>\n<detalle>`), `height` |
+| `view:status` | qué está haciendo | `status` | `phase`, `tool`, `activity`, `queue`, `retry`, `step`, `percent`, `elapsed`, `now`… |
+| `view:footer` | el pie | `usage` | `spent`, `quota`, `minute`. Responde con `left` y `right` en vez de `line` |
+| `view:agents` | los agentes encargados | `agents` | `agent` (`<estado>\n<herramientas>\n<título>\n<registro>`), `height`, `now` |
+| `view:start`, `view:header` | lo primero que sale; la cabecera del navegador | `welcome` | `tool`, `command`, `start`; `folder` |
+
+`plugin_view` recibe la superficie (`terminal` o `html`) y los datos como registros, y devuelve lo dibujado: `line`, `item` (`<cuál>\n<lo dibujado>`,
+se puede pulsar) y `keys` (las teclas que quiere, separadas por espacios). En HTML también `button`, `row`, `box`, `field` y `files`. Con easy-ui,
+`draw` y `Payload` de `piece.ts` hacen casi todo. Si no hay HTML se usa lo del terminal.
+
+A su `plugin_call` le llegan esos mismos datos y lo que ha pasado: `key`, `press` (el número pulsado), `raw` (cualquier tecla, solo `view:input`) o
+`send`. Responde con registros: `submit`, `draft`, `above`, `answer` (`<id>\n<y, n, a o p>`), `cancel`, `move`, `choose`… (ver `tui/pieces.ts`) o los de arriba.
+
+Se dibuja con cada trozo de respuesta y con cada tecla: si usa easy-ui, compílalo con `--release`.
 
 ## Reglas
 

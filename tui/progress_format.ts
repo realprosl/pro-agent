@@ -34,12 +34,18 @@ export function stepFromJson(line: string): Step {
 }
 
 // Una llamada como la enseña su plugin, sin colores.
-function callText(text: string): string {
+export function callText(text: string): string {
   const space: number = text.indexOf(" ");
   const name: string = text.substring(0, space);
   const args: string = text.substring(space + 1);
-  const parsed = parseTranscript(pluginViewOf("tool:" + name, "terminal", args));
-  if (parsed.isOk() == false || parsed.value().roles.length == 0) return text;
+  const shown: string = plainRecords(pluginViewOf("tool:" + name, "terminal", args));
+  return shown.length == 0 ? text : shown;
+}
+
+/** Registros de views.ts como texto. */
+export function plainRecords(records: string): string {
+  const parsed = parseTranscript(records);
+  if (parsed.isOk() == false) return "";
   const kinds: string[] = parsed.value().roles;
   return parsed.value().contents.map((value: string, i: number): string => {
     const sign: string = kinds[i] == "command" ? "$ " : kinds[i] == "add" ? "+ " : kinds[i] == "del" ? "- " : "";

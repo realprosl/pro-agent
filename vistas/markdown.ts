@@ -1,7 +1,7 @@
-// Pinta una respuesta en Markdown (lo lee ../markdown).
+// Pinta una respuesta en Markdown (lo lee ./bloques).
 import { View, theme, FILL, Column, Row, Text, Paragraph, Divider } from "easy-ui/ui";
-import { Block, Span, blocks, spans } from "../markdown";
-import { clase } from "../estilos";
+import { Block, Span, blocks, spans } from "./bloques";
+import { clase } from "./estilos";
 import { Margen } from "./dibujo";
 
 const reset: string = "\x1b[0m";

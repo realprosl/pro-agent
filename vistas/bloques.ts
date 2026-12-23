@@ -1,7 +1,7 @@
 // Lee el Markdown de las respuestas. Solo lo que usan los modelos en una terminal:
 // títulos, listas, citas, separadores, bloques de código, **negrita**, *cursiva*,
 // `código` y enlaces. Lo que no encaja (o aún no ha llegado entero) se queda tal cual.
-import { clean } from "./wrap";
+import { clean } from "../tui/wrap";
 
 // kind: text | title | item | quote | code | rule. `first` va delante (viñeta o sangrado).
 export interface Block { kind: string; first: string; text: string; }
