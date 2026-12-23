@@ -898,6 +898,20 @@ pid, fd, s = start_with(grid("option git_every 1\ncolumns 28 1fr\nrow auto git c
 check("un panel, donde diga la matriz", wait(fd, s, "principal") and wait(fd, s, "? x.txt") and rows()[0].startswith("╭─ git") and rows()[0].find("╮") == 27, s); close(pid, fd)
 work = old_work
 
+# --- Atajos para quitar y poner plugins ---
+pid, fd, s = start_with(grid("key alt+u usage\nkey f2 status usage   # los dos\nkey alt+i prompt\nkey alt+r reset\n", here + "/build/libmanager.so")); wait(fd, s, "herramientas:"); wait(fd, s, "↑0 ↓0")
+send(fd, "hola \x1bu"); check("un atajo quita el plugin, también escribiendo", wait(fd, s, lambda t: "↑0" not in t) and "» " not in s.text() and "hola" in s.text() and "quitado" not in s.text(), s)
+send(fd, "\x1bu"); check("y al repetirlo lo pone", wait(fd, s, "↑0 ↓0") and "hola" in s.text(), s)
+send(fd, "\x1bi"); check("también la entrada", wait(fd, s, lambda t: "╭─ fake" not in t), s); send(fd, "\x1bi"); check("que vuelve con lo escrito", wait(fd, s, "╭─ fake") and "› hola" in s.text(), s)
+send(fd, "\x1bOQ"); check("varios a la vez", wait(fd, s, lambda t: "↑0" not in t) and all(n in open(off).read() for n in ["status", "usage"]), s)
+send(fd, "\x1bi"); wait(fd, s, lambda t: "╭─ fake" not in t); send(fd, "\x1br"); check("reset los pone todos", wait(fd, s, "↑0 ↓0") and wait(fd, s, "╭─ fake") and open(off).read() == "", s)
+send(fd, "\x10"); check("la ventana dice el atajo", wait(fd, s, "alt+i · donde se escribe"), s); close(pid, fd)
+at = len(open(conf).read().split("\n"))
+pid, fd, s = start_with(grid("key alt+u nada\nkey ctrl+c usage\nkey hola usage\nkey ctrl+r usage\nkey alt+u usage\nkey alt+u status\nkey f3\n"))
+flat = lambda t: " ".join(t.split())
+check("los mal escritos se dicen, y los demás valen", wait(fd, s, lambda t: all(w in flat(t) for w in ["matriz.conf:%d: no hay ningún plugin que se llame «nada»" % at, "«ctrl+c» ya se usa", "no se entiende la tecla «hola»", "«ctrl+r» ya se usa", "«alt+u» está dos veces", "se escribe «key alt+g git»"])), s)
+send(fd, "\x1bu"); check("como este", wait(fd, s, lambda t: "↑0" not in t), s); send(fd, "\x1bu"); wait(fd, s, "↑0"); close(pid, fd)
+
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request
 if os.environ.get("HOLA"):

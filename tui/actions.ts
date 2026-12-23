@@ -54,12 +54,27 @@ export function perform(records: string): void {
 /** Pone o quita un plugin en marcha. */
 export function turn(name: string, on: boolean): void { changed(switchPlugin(name, on), on ? "puesto" : "quitado"); }
 
-// Los que ha pedido un plugin. Se hace después, desde main.ts: puede que se quite a sí mismo.
+// Los que ha pedido un plugin o un atajo. Se hace después, desde main.ts: puede que se quite a sí mismo.
 let turns: string[] = [];
+// Con un atajo se ve lo que pasa: no hace falta contarlo.
+let silent: string[] = [];
+export function toggle(names: string[], on: boolean): void {
+  // Lo que aún está por hacer no se pide otra vez.
+  for (const name of names.filter((one: string): boolean => silent.includes(one) == false)) {
+    turns.push((on ? "on" : "off") + "\n" + name);
+    silent.push(name);
+  }
+}
 export function doTurns(): void {
   const now: string[] = turns;
+  const quiet: string[] = silent;
   turns = [];
-  for (const one of now) turn(one.split("\n")[1], one.startsWith("on\n"));
+  silent = [];
+  for (const one of now) {
+    const name: string = one.split("\n")[1];
+    const on: boolean = one.startsWith("on\n");
+    if (quiet.includes(name)) changed(switchPlugin(name, on), ""); else turn(name, on);
+  }
 }
 
 function told(name: string, event: string): void { ask("event:" + name, event); }
@@ -87,7 +102,7 @@ export function changed(result: Result<string, string>, what: string): void {
   refreshButtons();
   const problem: string = reapplyModel();
   refreshSystem();
-  addEntry("info", `${result.value()}: ${what}`);
+  if (what.length > 0) addEntry("info", `${result.value()}: ${what}`);
   if (problem.length > 0) addEntry("error", problem);
   for (const name of misplaced([result.value()])) addEntry("info", `${name} no se ve: no está en la matriz de la configuración (row)`);
   bootPlugins([result.value()]);

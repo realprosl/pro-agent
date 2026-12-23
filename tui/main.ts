@@ -20,6 +20,7 @@ import { setProject, useTerminal } from "./ui";
 import { resumeCallback, setWeb } from "./plugin_commands";
 import { bootPlugins, doTurns } from "./actions";
 import { loadLayout, misplaced } from "./layout";
+import { loadShortcuts } from "./shortcuts";
 import { syncPanels } from "./panels";
 import { refreshButtons } from "./buttons";
 import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin, pluginViewOf, chosenModels, pluginNames } from "./registry";
@@ -184,6 +185,7 @@ if (start.length > 0) addEntry("view", start);
 if (modelProblem.length > 0) addEntry("error", modelProblem);
 if (broken.length > 0) addEntry("error", broken);
 if (headless == false && lines == false) {
+  for (const bad of loadShortcuts()) addEntry("error", bad);
   const wrong: string = loadLayout();
   if (wrong.length > 0) addEntry("error", wrong);
   const unseen: string[] = misplaced(pluginNames());

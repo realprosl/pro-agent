@@ -14,7 +14,8 @@ import { stopWorkers } from "./workers";
 import { ask } from "./actions";
 import { closeSuggestions } from "./completion";
 import { choosing, cancelChoice } from "./choice";
-import { pluginKeys } from "./registry";
+import { Shortcut, pluginKeys, shortcuts } from "./registry";
+import { pressShortcut } from "./shortcuts";
 import { scroll, expanded } from "./ui";
 import { gridAt } from "./layout";
 import { sidebar, useMainWidth } from "./subagents";
@@ -30,6 +31,7 @@ export function useAtajos(): void {
     else if (ask("key:escape", "") == false) abort();
   });
   for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
+  for (const key of shortcuts().map((s: Shortcut): string => s.key)) useKey(key, () => { pressShortcut(key); });
 }
 
 export function App(): View {
