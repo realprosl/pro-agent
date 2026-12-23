@@ -19,6 +19,26 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 La primera vez tarda varios minutos, más en un equipo modesto. No uses `--tree` con poca memoria: compila todo como un solo fichero y
 llega a casi 3 GB.
 
+### Ya compilado, para Linux x86 de 64 bits
+
+Para un equipo lento: lo compila GitHub al pedirlo y llega la carpeta lista, con el programa, todos los plugins y `tui.conf`. No hace falta `etsc`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/realprosl/pro-agent/main/descargar.sh | bash
+./pro-agent/build/pro-agent
+```
+
+- Si ese commit ya estaba compilado, se descarga sin esperar. Para **actualizar**, `./descargar.sh` dentro de la carpeta. Pone el `tui.conf`
+  nuevo, que trae la lista de plugins, y deja el tuyo en `tui.conf.antes` si lo habías cambiado.
+- Para pedirlo, git tiene que poder escribir en el repositorio (https o ssh). Si no puede, dice qué botón pulsar en la web y espera.
+- `--publicado` descarga lo último que haya, sin compilar. Es lo mismo que
+  `git clone --depth 1 -b linux-x64 https://github.com/realprosl/pro-agent`.
+- `--rama nombre` compila otra rama, para probarla antes de fusionarla (tiene que llevar ya esta action). Se publica en `linux-x64-nombre`.
+- Funciona con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12…), `libstdc++` y `curl`. `/plugin install` sí necesita `etsc` y un compilador de C++.
+
+Lo hacen `.github/workflows/paquete-linux.yml` y `paquete/`. Compila lo que haya en `plugins/*.ts`: al añadir, quitar o unir plugins no hay
+que tocarlos. Si `tui.conf` carga uno que no existe, falla y se queda publicado lo anterior.
+
 | Teclas | |
 |---|---|
 | `enter` | envía (si está trabajando, se pone en cola) |
@@ -569,7 +589,7 @@ con `@dlexport`:
   (`view:…`) devuelven lo ya dibujado, también en `html` (ver [`docs/plugins.md`](docs/plugins.md)). Con `""`, o sin vista, se enseña
   el texto tal cual.
 
-`./build.sh` compila todos; cada línea `plugin` del `.conf` carga uno. Con el agente en marcha:
+`./build.sh` compila todos (`--release`, optimizados: tarda el doble y ocupan menos de la mitad); cada línea `plugin` del `.conf` carga uno. Con el agente en marcha:
 
 ```
 /plugin                              los que hay y qué ofrecen

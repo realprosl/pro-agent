@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Prueba una carpeta de paquete/empaquetar.sh donde no hay etsc: que no falte ninguna librería del sistema, que
+# cargue todo lo de tui.conf, desde cualquier carpeta y con un enlace, y que conteste a una petición.
+# Necesita python3 y curl. Uso: paquete/probar.sh carpeta fake_stream_server.py
+set -euo pipefail
+pack="$(cd "$1" && pwd)"; fake="$(realpath "$2")"
+work="$(mktemp -d)"; server=
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
+export HOME="$work/home" DEEPSEEK_API_KEY=x
+mkdir "$HOME" "$work/proyecto"
+fail() { echo "FALLO $1" >&2; exit 1; }
+
+missing="$(for file in "$pack"/build/*; do ldd "$file"; done | grep 'not found' | sort -u || true)"
+[ -z "$missing" ] || fail "faltan librerías: $missing"
+echo "ok   librerías del sistema"
+
+ln -s "$pack/build/pro-agent" "$work/pro-agent"
+cd "$work/proyecto"
+"$work/pro-agent" --plugins > "$work/plugins" || fail "no arranca: $(cat "$work/plugins")"
+cat "$work/plugins"
+wanted="$(grep -c '^plugin[[:space:]]' "$pack/tui.conf")"
+[ "$(grep -c . "$work/plugins")" -ge "$wanted" ] || fail "tui.conf pide $wanted plugins y no están todos"
+echo "ok   $wanted plugins"
+
+python3 -I "$fake" "$work/port" & server=$!
+for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+export OPENAI_BASE_URL="http://127.0.0.1:$(cat "$work/port")" OPENAI_API_KEY=test-key OPENAI_MODEL=fake
+answer="$(timeout 60 "$work/pro-agent" --no-session -p hola </dev/null 2>&1)" || fail "no contesta: $answer"
+[ -n "$answer" ] || fail "contesta vacío"
+echo "ok   contesta: $answer"

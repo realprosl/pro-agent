@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Compila los plugins (plugins/*.ts, solo código Estatic) a librerías dinámicas en build/.
 # Cada plugin es una librería de Estatic: etsc build --shared.
-# Uso: ./build.sh [plugin.ts ...]      (sin argumentos, todos)
+# Uso: ./build.sh [--release] [plugin.ts ...]      (sin plugins, todos; --release, todos optimizados)
 set -euo pipefail
+all=; [ "${1:-}" != --release ] || { all=--release; shift; }
 cd "$(cd "$(dirname "$0")" && pwd)"
 case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
 mkdir -p build
@@ -14,7 +15,7 @@ files=("$@"); [ ${#files[@]} -gt 0 ] || files=(plugins/*.ts)
 for src in "${files[@]}"; do
   name="$(basename "${src%.ts}")"
   # Los que se redibujan con cada trozo de respuesta o con cada tecla, optimizados: tardan más en compilar.
-  case "$name" in conversation|prompt|agents) speed=--release ;; *) speed= ;; esac
+  case "$name" in conversation|prompt|agents) speed=--release ;; *) speed=$all ;; esac
   etsc build "$src" --shared $speed --alias easy-ui "$easy" --alias easy-tui "$easy" --alias whatsapp "$whatsapp" --binary "build/lib$name.$ext" --no-progress >/dev/null
   echo "plugin: build/lib$name.$ext"
 done

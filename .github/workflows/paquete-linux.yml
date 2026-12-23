@@ -1,0 +1,157 @@
+name: Paquete para Linux x64
+
+# Compila pro-agent y todos sus plugins para Linux x86 de 64 bits y publica la carpeta, lista para usar, en la
+# rama linux-x64 (un solo commit, que se sustituye: los binarios no engordan el historial).
+#
+# Solo cuando alguien lo pide, no con cada cambio:
+# - ./descargar.sh sube la rama «compilar» (o «compilar-<rama>»), espera y descarga; aquí se borra al terminar.
+# - El botón «Run workflow».
+# Las demás ramas se publican en linux-x64-<rama>.
+#
+# Los plugins son los que haya en plugins/*.ts: para añadir, quitar o unir no hay que tocar nada de aquí.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['compilar', 'compilar-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paquete-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    if: ${{ !github.event.deleted }}
+    # La más antigua que hay: lo compilado sirve de ahí en adelante.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Compilador de C++
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y g++-12
+          sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
+
+      - name: Versión de etsc
+        id: etsc
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote https://github.com/realprosl/estatic_ts refs/heads/main | cut -f1)"
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ~/etsc
+          key: etsc-22.04-gcc12-${{ steps.etsc.outputs.sha }}
+
+      - name: Instalar etsc
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --recurse-submodules --shallow-submodules https://github.com/realprosl/estatic_ts "$RUNNER_TEMP/estatic_ts"
+          "$RUNNER_TEMP/estatic_ts/install.sh" --prefix "$HOME/etsc"
+
+      - name: Compilar los plugins y pro-agent
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/etsc/bin:$PATH"
+          etsc install
+          ./build.sh --release
+          etsc build --release --no-progress
+
+      - name: Preparar la carpeta
+        run: |
+          paquete/empaquetar.sh "$RUNNER_TEMP/paquete"
+          tar -C "$RUNNER_TEMP/paquete" -czf "$RUNNER_TEMP/paquete.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquete
+          path: ${{ runner.temp }}/paquete.tar.gz
+          compression-level: 0
+          retention-days: 3
+
+  probar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        # Limpios, sin etsc ni compilador.
+        image: ['ubuntu:22.04', 'debian:12', 'fedora:latest']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquete
+      - name: Probar en ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          mkdir paquete-listo
+          tar -xzf paquete.tar.gz -C paquete-listo
+          docker run --rm -v "$PWD:/src:ro" "$IMAGE" bash -c '
+            set -e
+            if command -v apt-get >/dev/null; then apt-get -qq update; apt-get -qq install -y curl git python3 libstdc++6; else dnf -q -y install curl git python3 libstdc++ diffutils findutils; fi >/dev/null 2>&1
+            bash /src/paquete/probar.sh /src/paquete-listo /src/tests/fake_stream_server.py'
+
+  publicar:
+    needs: probar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquete
+      - name: Publicar la rama
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            main|compilar) branch=linux-x64 ;;
+            compilar-*) branch="linux-x64-${GITHUB_REF_NAME#compilar-}" ;;
+            *) branch="linux-x64-$GITHUB_REF_NAME" ;;
+          esac
+          mkdir listo
+          tar -xzf paquete.tar.gz -C listo
+          cd listo
+          git init --quiet --initial-branch=paquete
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all --force
+          git commit --quiet -m "pro-agent para Linux x64" -m "Fuente: $GITHUB_SHA"
+          git push --quiet --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "paquete:refs/heads/$branch"
+          { echo "Publicado en la rama \`$branch\`:"; echo '```'; cat PAQUETE; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # Así ./descargar.sh sabe que ha terminado, bien o mal.
+  terminar:
+    needs: [compilar, probar, publicar]
+    if: ${{ always() && github.event_name == 'push' && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Borrar la rama con la que se ha pedido
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet
+          # Solo si sigue siendo la de esta petición.
+          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" \
+            "--force-with-lease=$GITHUB_REF:$GITHUB_SHA" ":$GITHUB_REF" || echo "Ya no está, o se ha pedido otra versión."
