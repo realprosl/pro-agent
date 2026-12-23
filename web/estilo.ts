@@ -5,7 +5,7 @@ body{padding:0}
 .pagina{height:100dvh}
 .cabecera{padding:.7rem 1.25rem;border-bottom:1px solid var(--ui-selection);flex:none}
 .cuerpo{flex:1 1 0!important;min-height:0;align-items:stretch}
-.principal{height:100%;align-items:center;padding:0 1.25rem .6rem}
+.principal{height:100%;justify-content:flex-end;align-items:center;padding:0 1.25rem .6rem}
 .principal>*,.principal>ui-c>*,.principal>ui-c>ui-c>*{width:100%;max-width:var(--lectura)!important}
 .conversacion{flex:1 1 0!important;min-height:0;max-width:none!important;padding:1.25rem 0;display:flex;flex-direction:column;gap:.55rem;align-items:center}
 .conversacion>ui-c>*,.conversacion>ui-c>ui-c>*{width:100%;max-width:var(--lectura)!important;flex:none}
