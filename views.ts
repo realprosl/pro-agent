@@ -22,3 +22,6 @@ export function field(args: string, name: string): string {
   if (jsonIsBool(value)) return jsonAsBool(value) ? "true" : "false";
   return jsonIsNumber(value) ? numberToString(jsonAsNumber(value)) : "";
 }
+
+/** Para las vistas en HTML: lo que no es una etiqueta tuya se escapa siempre. */
+export function escapeHtml(text: string): string { return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;"); }

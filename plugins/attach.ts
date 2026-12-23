@@ -6,11 +6,12 @@
 //   input:clipboard  lee el portapapeles: una imagen o texto
 //   input:message    adjunta cada @ruta que exista del mensaje (@"con espacios")
 //   command:attach   /attach ruta
+//   complete:attach  los ficheros que encajan con la @ruta que se está escribiendo
 //
 // Las imágenes se copian a ~/.pro-agent/attachments para que la sesión se pueda
 // recuperar aunque se borre la captura.
 import process from "estatic:process";
-import { readFileSync, copyFileSync, mkdirSync, statSync, rmSync } from "estatic:fs";
+import { readFileSync, copyFileSync, mkdirSync, readdirSync, statSync, rmSync } from "estatic:fs";
 import { basename } from "estatic:path";
 import { spawnSync } from "estatic:child_process";
 import { option, record, page, parseTranscript, charStart, cleanUtf8 } from "../common";
@@ -25,7 +26,7 @@ let root: string = ".";
 let copies: number = 0;
 let captures: number = 0;
 
-@dlexport("plugin_info") function info(): string { return "attach\ninput:paste,input:clipboard,input:message,command:attach\ncommand:attach: adjunta un archivo"; }
+@dlexport("plugin_info") function info(): string { return "attach\ninput:paste,input:clipboard,input:message,command:attach,complete:attach\ncommand:attach: adjunta un archivo"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   root = realPath(option(options, "tool_root", "."));
@@ -213,10 +214,62 @@ function mentioned(text: string): string {
   return out;
 }
 
+const maxFiles: number = 50;
+// La última carpeta leída: con cada letra se pregunta otra vez por la misma.
+let listed: string = "";
+let listedAt: number = 0;
+let entries: string[] = [];
+
+function readFolder(path: string): string[] {
+  if (path == listed && Date.now() - listedAt < 3000) return entries;
+  const found = readdirSync(path);
+  listed = path;
+  listedAt = Date.now();
+  entries = found.isOk() ? found.value() : [];
+  return entries;
+}
+
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return numberToString(bytes) + " B";
+  return bytes < 1048576 ? numberToString(Math.round(bytes / 1024)) + " KB" : numberToString(Math.round(bytes / 1048576)) + " MB";
+}
+
+// Lo que hay para `path` a medio escribir. `before` es la línea hasta ahí.
+function files(path: string, before: string, mentioning: boolean, quoted: boolean): string {
+  const slash: number = path.lastIndexOf("/");
+  const folder: string = path.substring(0, slash + 1);
+  const start: string = path.substring(slash + 1).toLowerCase();
+  // Los ocultos, solo si se piden.
+  const fits: string[] = readFolder(absolute(folder)).filter((name: string): boolean => name.toLowerCase().startsWith(start) && (name.startsWith(".") == false || start.startsWith(".")) && name.includes("\n") == false);
+  const whole: string = path.substring(slash + 1);
+  return [...fits.filter((name: string): boolean => name == whole), ...fits.filter((name: string): boolean => name != whole)].slice(0, maxFiles).map((name: string): string => {
+    const found = statSync(absolute(folder + name));
+    const inside: boolean = found.isOk() && found.value().isDirectory();
+    const full: string = folder + name + (inside ? "/" : "");
+    const quote: string = mentioning && (quoted || full.includes(" ")) ? "\"" : "";
+    // Una carpeta se deja abierta para seguir por dentro.
+    const text: string = before + (mentioning ? "@" + quote : "") + full + (inside ? "" : mentioning ? quote + " " : "");
+    return record(mentioning || inside ? "option" : "run", name + (inside ? "/" : "") + "\n" + text + "\n" + (inside ? "carpeta" : found.isOk() ? sizeText(found.value().size) : ""));
+  }).join("");
+}
+
+function completed(typed: string): string {
+  if (typed.startsWith("/attach ")) return files(typed.substring(8), "/attach ", false, false);
+  const quote: number = typed.lastIndexOf("@\"");
+  const open: boolean = quote >= 0 && typed.indexOf("\"", quote + 2) < 0;
+  const at: number = open ? quote : Math.max(typed.lastIndexOf(" "), typed.lastIndexOf("(")) + 1;
+  if (typed.charAt(at) != "@" || (at > 0 && " (".includes(typed.charAt(at - 1)) == false)) return "";
+  return files(typed.substring(at + (open ? 2 : 1)), typed.substring(0, at), true, open);
+}
+
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service == "input:paste") return ok(paste(payload));
   if (service == "input:clipboard") return clipboard();
   if (service == "input:message") return ok(mentioned(payload));
+  if (service == "complete:attach") {
+    const parsed = parseTranscript(payload);
+    return parsed.isOk() ? ok(completed(parsed.value().contents[0])) : err<string>(parsed.error());
+  }
   if (service == "command:attach") {
     const parsed = parseTranscript(payload);
     if (parsed.isOk() == false) return err<string>(parsed.error());

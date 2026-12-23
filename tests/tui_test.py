@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "complete", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -397,7 +397,8 @@ def idle():
     end = time.time() + 10
     while time.time() < end:
         wait(fd, s, "\0", 0.15)
-        if "esc cancela" not in s.text().split("╭")[0][-200:]: return
+        # La línea de estado, no la del inicio. Con la barra abierta puede haber cajas en cualquier línea.
+        if not re.search("(?<!envía )· esc cancela", s.text()): return
 def script(*steps): return "guion " + json.dumps(steps, ensure_ascii=False)
 def ask(text, seconds=10):
     """Envía un guion y espera a que acabe; devuelve los resultados de sus herramientas."""
@@ -757,16 +758,48 @@ pid, fd, s = start(); wait(fd, s, "herramientas:")
 send(fd, "/"); check("al poner / salen las órdenes, con lo que hacen", wait(fd, s, "tab completa") and "› /help" in s.text() and "empieza otra conversación" in s.text(), s)
 send(fd, "mod"); check("se queda con las que encajan", wait(fd, s, "› /model ") and "/models" in s.text() and "modelos guardados" in s.text() and "empieza otra" not in s.text(), s)
 send(fd, "\x1b[B"); check("las flechas mueven la marca", wait(fd, s, "› /models"), s)
-send(fd, "\t"); check("tab la completa y cierra la lista", wait(fd, s, lambda t: "tab completa" not in t and "/models" in t), s)
+send(fd, "\t"); check("tab la completa, y salen sus opciones", wait(fd, s, lambda t: "tab completa · enter elige" in t and "add " in t and "default " in t), s)
 send(fd, "x"); check("y se sigue escribiendo detrás", wait(fd, s, "/models x"), s)
 send(fd, "\x7f" * 9); wait(fd, s, "escribe una petición"); send(fd, "/too\r"); check("enter ejecuta la marcada", wait(fd, s, "herramientas: read") and "orden desconocida" not in s.text(), s)
 send(fd, "/"); wait(fd, s, "tab completa"); send(fd, "\x1b"); check("esc la cierra sin borrar lo escrito", wait(fd, s, lambda t: "tab completa" not in t and "/ " in t.split("╭")[-1] and "escribe" not in t.split("╭")[-1]), s)
 send(fd, "n"); check("y al seguir vuelve", wait(fd, s, "› /new"), s)
 send(fd, "\x7f\x7f"); wait(fd, s, "escribe una petición"); send(fd, "hola\r"); wait(fd, s, "eco: hola"); time.sleep(1.0); send(fd, "/tools\r"); time.sleep(0.3)
 send(fd, "\x1b[A"); send(fd, "\x1b[A"); check("en el historial las flechas siguen siendo del historial", wait(fd, s, lambda t: "tab completa" not in t and "hola" in t.split("╭")[-1]), s)
-send(fd, "\x7f" * 4 + "/nada"); time.sleep(0.3); check("sin ninguna que encaje no hay lista", "tab completa" not in s.text(), s)
+send(fd, "\x7f" * 4 + "/nada"); check("sin ninguna que encaje no hay lista", wait(fd, s, lambda t: "/nada" in t.split("╭")[-1] and "tab completa" not in t), s)
 send(fd, "\r"); check("y se dice", wait(fd, s, "orden desconocida: /nada"), s)
 close(pid, fd)
+put(work + "/docs/guia.md", "GUIA"); put(work + "/docs/un sitio/nota.txt", "NOTA"); put(work + "/.oculto", "x")
+os.makedirs(home + "/.pro-agent", exist_ok=True)
+with open(home + "/.pro-agent/models", "w") as f: f.write("rapido model=fake-2\nraro model=fake-3\n")
+os.makedirs(home + "/.pro-agent/skills/repasar"); open(home + "/.pro-agent/skills/repasar/SKILL.md", "w").write("---\nname: repasar\ndescription: Repasa los cambios\n---\nMira el diff.\n")
+pid, fd, s = start(); wait(fd, s, "herramientas:")
+last = lambda t: t.split("╭")[-1]
+send(fd, "/model "); check("/model ofrece los modelos, primero el que está en uso", wait(fd, s, "› base") and "en uso" in s.text() and "rapido" in s.text() and "fake-3" in s.text(), s)
+send(fd, "rap\r"); check("y enter lo elige", wait(fd, s, "modelo: rapido"), s)
+send(fd, "/models remove ra"); wait(fd, s, "› rapido"); send(fd, "\x1b[B\r"); check("/models remove ofrece los guardados", wait(fd, s, "Quitado raro"), s)
+send(fd, "/skill rep"); check("/skill ofrece las skills", wait(fd, s, "› repasar") and "Repasa los cambios" in s.text(), s)
+send(fd, "\t"); check("tab la deja lista para la petición", wait(fd, s, lambda t: "/skill repasar" in last(t) and "enter elige" not in t), s); send(fd, "\x7f" * 20)
+send(fd, "mira @doc"); check("@ ofrece los ficheros", wait(fd, s, "› docs/") and "carpeta" in s.text(), s)
+send(fd, "\t"); check("tab entra en la carpeta y la lista sigue", wait(fd, s, lambda t: "mira @docs/" in last(t) and "guia.md" in t.split("╭")[-2]), s)
+send(fd, "\x1b[B\t"); check("otra vez tab, con comillas si hay espacios", wait(fd, s, lambda t: 'mira @"docs/un sitio/' in last(t) and "nota.txt" in t), s)
+send(fd, "\r"); check("enter escribe el fichero sin enviar", wait(fd, s, lambda t: 'mira @"docs/un sitio/nota.txt"' in last(t) and "eco:" not in t), s)
+send(fd, "y @docs/guia.md\r"); check("y con la ruta entera, enter envía", wait(fd, s, "eco:") and "▣ docs/un sitio/nota.txt" in s.text() and "▣ docs/guia.md" in s.text(), s); time.sleep(1.0)
+send(fd, "@"); wait(fd, s, "enter elige"); check("los ocultos no salen", ".oculto" not in s.text()); send(fd, ".oc"); check("salvo que se pidan", wait(fd, s, "› .oculto"), s); send(fd, "\x7f" * 4)
+send(fd, "escribe a ana@do"); check("un correo no es una ruta", wait(fd, s, lambda t: "ana@do" in last(t) and "enter elige" not in t), s); send(fd, "\x7f" * 20)
+if os.environ.get("HOLA"):
+    send(fd, "/plugin load %s/completa.so\r" % os.environ["HOLA"]); check("otro plugin puede ocupar su sitio", wait(fd, s, "otra-lista: cargado"), s)
+    send(fd, "/"); check("y manda el suyo", wait(fd, s, "› la mía") and "empieza otra" not in s.text(), s); send(fd, "\x7f")
+    send(fd, "/plugin unload otra-lista\r"); wait(fd, s, "otra-lista: descargado"); send(fd, "/"); check("al quitarlo vuelve el de antes", wait(fd, s, "empieza otra conversación"), s); send(fd, "\x7f")
+if os.environ.get("HOLA"):
+    send(fd, "/plugin load %s/vista.so\r" % os.environ["HOLA"]); wait(fd, s, "otra-vista: cargado"); send(fd, "/mod")
+    check("la vista se cambia aparte", wait(fd, s, "=> /model") and "-- /models" in s.text() and "fin de la lista" in s.text() and "tab completa" not in s.text(), s)
+    send(fd, "\x1b[B"); check("y las teclas siguen", wait(fd, s, "=> /models"), s); send(fd, "\x7f" * 4)
+    send(fd, "@doc"); check("también para lo de los demás plugins", wait(fd, s, "=> docs/"), s); send(fd, "\x7f" * 4)
+    send(fd, "/plugin unload otra-vista\r"); wait(fd, s, "otra-vista: descargado"); send(fd, "/mod"); check("al quitarla vuelve la de antes", wait(fd, s, "› /model ") and "tab completa" in s.text(), s); send(fd, "\x7f" * 4)
+send(fd, "/plugin unload complete\r"); wait(fd, s, "complete: descargado"); send(fd, "/too"); check("sin plugin no hay lista", wait(fd, s, lambda t: "/too" in last(t) and "/tools" not in t.split("╭")[-2]), s)
+send(fd, "ls\r"); check("y las órdenes siguen", wait(fd, s, "herramientas: read"), s)
+send(fd, "mira @doc"); check("tampoco para lo de los demás plugins", wait(fd, s, lambda t: "mira @doc" in last(t) and "› docs/" not in t and "carpeta" not in t.split("╭")[-2][-200:]), s)
+close(pid, fd); os.remove(home + "/.pro-agent/models"); shutil.rmtree(home + "/.pro-agent/skills"); shutil.rmtree(work + "/docs"); os.remove(work + "/.oculto")
 
 # --- Varios plugins de modelo a la vez ---
 import socket, urllib.request

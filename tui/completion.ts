@@ -1,9 +1,22 @@
-// Las órdenes que se ofrecen mientras se escribe una: al poner "/", todas; después, las que
-// empiezan por lo escrito.
+// Lo que se ofrece mientras se escribe. Lo deciden los plugins (servicios "complete:<nombre>");
+// aquí se guarda la lista y cuál está marcada. Reciben registros:
+//
+//   text       la línea que se está escribiendo
+//   command    si empieza por "/", cada orden que hay: "/nombre\n<qué hace>"
+//   model      si empieza por "/model", los de otros plugins: "nombre\n<detalle>"
+//   current    y el modelo guardado en uso
+//
+// y responden con lo que se puede poner, "etiqueta\n<la línea entera>\n<detalle>":
+//
+//   option     enter la escribe      run   enter la ejecuta
+//
+// Cómo se ve también es de un plugin: la vista de "complete:list" (componentes/sugerencias.ts).
 import { signal } from "easy-ui/ui";
-import { Option } from "./choice";
+import { parseTranscript, record } from "../common";
 import { above, draft } from "./ui";
-import { commandDetail, commandNames } from "./registry";
+import { commandDetail, commandNames, completions, hasCompletionView, pluginModels, pluginsVersion, savedModel } from "./registry";
+
+export interface Suggestion { label: string; text: string; detail: string; run: boolean; }
 
 const own: string[][] = [
   ["/help", "órdenes y teclas"],
@@ -17,33 +30,54 @@ const own: string[][] = [
   ["/quit", "sale"],
 ];
 
-function option(label: string, detail: string): Option { return { label: label, command: label, detail: detail }; }
+const nothing: Suggestion[] = [];
 
-const nothing: Option[] = [];
-
-// Lo escrito cuando se cerró la lista (esc, o una orden sacada del historial): no se vuelve a
-// abrir hasta que cambie.
+// Lo escrito cuando se cerró la lista (esc, o algo sacado del historial): no se vuelve a abrir
+// hasta que cambie.
 const hidden = signal<string>("");
-// La marcada, y para qué texto: al seguir escribiendo se vuelve a la primera.
+// La marcada, y en qué pregunta: al seguir escribiendo se vuelve a la primera.
 const marked = signal<number>(0);
-const markedFor = signal<string>("");
+const markedIn = signal<number>(0);
 
-/** Las órdenes que encajan con `typed`; ninguna si no se está escribiendo una. */
-export function suggestions(typed: string): Option[] {
-  if (typed.startsWith("/") == false || typed.includes(" ") || typed == hidden.get() || above.get().length > 0) return nothing;
-  const all: Option[] = [...own.map((row: string[]): Option => option(row[0], row[1])), ...commandNames().map((name: string): Option => option("/" + name, commandDetail(name)))];
-  const fits: Option[] = all.filter((o: Option): boolean => o.label.startsWith(typed));
-  // La que ya está entera va delante de las que siguen: /model antes que /models.
-  return [...fits.filter((o: Option): boolean => o.label == typed), ...fits.filter((o: Option): boolean => o.label != typed)];
+// Se pregunta una vez por texto: la pantalla lo pide varias veces cada vez que se pinta.
+let askedText: string = "";
+let askedVersion: number = -1;
+let question: number = 0;
+let answer: Suggestion[] = [];
+
+function ask(typed: string): Suggestion[] {
+  if (typed == askedText && askedVersion == pluginsVersion()) return answer;
+  askedText = typed;
+  askedVersion = pluginsVersion();
+  question = question + 1;
+  let payload: string = record("text", typed);
+  if (typed.startsWith("/")) {
+    payload = payload + own.map((row: string[]): string => record("command", row[0] + "\n" + row[1])).join("")
+      + commandNames().map((name: string): string => record("command", "/" + name + "\n" + commandDetail(name))).join("");
+  }
+  if (typed.startsWith("/model")) payload = payload + pluginModels().map((row: string): string => record("model", row.replace("\t", "\n"))).join("") + record("current", savedModel());
+  const found: Suggestion[] = [];
+  for (const reply of completions(payload)) {
+    const parsed = parseTranscript(reply);
+    if (parsed.isOk() == false) continue;
+    for (let i = 0; i < parsed.value().roles.length; i++) {
+      const parts: string[] = parsed.value().contents[i].split("\n");
+      if (parts.length >= 2) found.push({ label: parts[0], text: parts[1], detail: parts.slice(2).join(" "), run: parsed.value().roles[i] == "run" });
+    }
+  }
+  answer = found;
+  return found;
 }
 
-export function markedAt(typed: string): number { return markedFor.get() == typed ? marked.get() : 0; }
-
-/** La orden marcada para lo escrito, o "" si no hay lista. */
-export function suggested(typed: string): string {
-  const list: Option[] = suggestions(typed);
-  return list.length > 0 ? list[Math.min(markedAt(typed), list.length - 1)].label : "";
+/** Lo que se ofrece para `typed`. */
+export function suggestions(typed: string): Suggestion[] {
+  if (typed.length == 0 || typed == hidden.get() || hasCompletionView() == false) return nothing;
+  // Con líneas ya escritas encima, lo que empieza por "/" no es una orden.
+  if (typed.startsWith("/") && above.get().length > 0) return nothing;
+  return ask(typed);
 }
+
+export function markedAt(typed: string): number { return typed == askedText && markedIn.get() == question ? marked.get() : 0; }
 
 /** Mueve la marca. Devuelve false si no hay lista. */
 export function moveSuggestion(delta: number): boolean {
@@ -51,15 +85,34 @@ export function moveSuggestion(delta: number): boolean {
   const count: number = suggestions(typed).length;
   if (count == 0) return false;
   const next: number = (markedAt(typed) + delta + count) % count;
-  markedFor.set(typed);
+  markedIn.set(question);
   marked.set(next);
   return true;
 }
 
-/** Escribe la marcada, lista para añadirle lo que lleve detrás. */
+/** Enter: lo que hay que enviar, o "" si solo se ha escrito lo marcado. */
+export function accept(typed: string): string {
+  const list: Suggestion[] = suggestions(typed);
+  return list.length == 0 ? typed : take(typed, list[Math.min(markedAt(typed), list.length - 1)]);
+}
+
+/** Lo mismo con una en concreto (al pulsarla). */
+export function acceptAt(typed: string, at: number): string {
+  const list: Suggestion[] = suggestions(typed);
+  return at < list.length ? take(typed, list[at]) : "";
+}
+
+function take(typed: string, one: Suggestion): string {
+  if (one.run || one.text.trim() == typed.trim()) return one.text.trimEnd();
+  draft.set(one.text);
+  return "";
+}
+
+/** Tab: escribe la marcada, sin ejecutarla. */
 export function complete(): void {
-  const name: string = suggested(draft.peek());
-  if (name.length > 0) draft.set(name + " ");
+  const typed: string = draft.peek();
+  const list: Suggestion[] = suggestions(typed);
+  if (list.length > 0) draft.set(list[Math.min(markedAt(typed), list.length - 1)].text);
 }
 
 /** Que no se ofrezca nada para este texto. */

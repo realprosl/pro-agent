@@ -7,6 +7,7 @@
 //   model:list       "" -> la lista, para --models
 //   secrets:models   "" -> las variables con claves, que bash no debe ver
 //   command:models   /models: elegir, añadir, quitar
+//   complete:models  los nombres detrás de /model y de /models default|remove
 //
 // Se guardan en ~/.pro-agent/models, uno por línea, como se escriben en /models add. Nunca
 // llevan la clave, solo el nombre de la variable de entorno donde está.
@@ -29,7 +30,7 @@ let fromEnv: boolean = false;
 function folder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent"; }
 function file(): string { return folder() + "/models"; }
 
-@dlexport("plugin_info") function info(): string { return "models\nmodel:find,model:default,model:list,secrets:models,command:models\ncommand:models: modelos guardados"; }
+@dlexport("plugin_info") function info(): string { return "models\nmodel:find,model:default,model:list,secrets:models,command:models,complete:models\ncommand:models: modelos guardados"; }
 
 function digits(text: string): boolean { return text.split("").every((c: string): boolean => c >= "0" && c <= "9"); }
 
@@ -164,12 +165,42 @@ function command(text: string): Result<string> {
   return err<string>("uso: /models · /models add … · /models default nombre · /models remove nombre");
 }
 
+// Los nombres que encajan detrás de `order`. El que está en uso, el primero.
+function names(order: string, typed: string, others: string[], current: string): string {
+  const rows: string[] = [...list().split("\n"), ...others.map((row: string): string => row.replace("\n", "\t"))]
+    .filter((row: string): boolean => (order + row).startsWith(typed));
+  const rank = (row: string): number => { const name: string = row.split("\t")[0]; return order + name == typed ? 0 : name == current ? 1 : 2; };
+  return [0, 1, 2].map((n: number): string => rows.filter((row: string): boolean => rank(row) == n).map((row: string): string => {
+    const parts: string[] = row.split("\t");
+    return record("run", parts[0] + "\n" + order + parts[0] + "\n" + parts[1] + (parts[0] == current ? " · en uso" : ""));
+  }).join("")).join("");
+}
+
+const actions: string[][] = [["add", "guarda uno: nombre model=… url=… key=VARIABLE"], ["default", "con cuál se empieza"], ["remove", "quita uno guardado"]];
+
+function completed(roles: string[], contents: string[]): string {
+  const typed: string = contents[0];
+  const others: string[] = contents.filter((text: string, i: number): boolean => roles[i] == "model");
+  const current: string = contents.filter((text: string, i: number): boolean => roles[i] == "current").join("");
+  if (typed.startsWith("/model ")) return names("/model ", typed, others, current);
+  if (typed.startsWith("/models default ")) return names("/models default ", typed, others, current);
+  if (typed.startsWith("/models remove ")) {
+    return saved.filter((m: Saved): boolean => ("/models remove " + m.name).startsWith(typed)).map((m: Saved): string => record("run", m.name + "\n/models remove " + m.name + "\n" + detail(m))).join("");
+  }
+  if (typed.startsWith("/models ") == false) return "";
+  return actions.filter((one: string[]): boolean => ("/models " + one[0]).startsWith(typed)).map((one: string[]): string => record("option", one[0] + "\n/models " + one[0] + " \n" + one[1])).join("");
+}
+
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service == "model:find") return find(payload);
   // Las variables OPENAI_* son para esta vez: mandan sobre lo guardado.
   if (service == "model:default") return ok(fromEnv ? "" : preferred);
   if (service == "model:list") return ok(list());
   if (service == "secrets:models") return ok(saved.map((m: Saved): string => m.key).filter((key: string): boolean => key.length > 0).join(","));
+  if (service == "complete:models") {
+    const parsed = parseTranscript(payload);
+    return parsed.isOk() ? ok(completed(parsed.value().roles, parsed.value().contents)) : err<string>(parsed.error());
+  }
   if (service == "command:models") {
     const parsed = parseTranscript(payload);
     if (parsed.isOk() == false) return err<string>(parsed.error());

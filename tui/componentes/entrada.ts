@@ -1,5 +1,5 @@
 // El recuadro donde se escribe, con el icono a la izquierda y, encima, las
-// líneas ya escritas de un mensaje de varias y las órdenes que encajan. Guarda el historial.
+// líneas ya escritas de un mensaje de varias y lo que se puede poner. Guarda el historial.
 import { View, component, PastedFile, theme, useSignal, useKey, usePaste, useFiles, FilePicker, visibleWidth, FILL, Box, Column, Row, Text, TextInput, Empty } from "easy-ui/ui";
 import { useMainWidth } from "../subagents";
 import { clase, enWeb } from "../estilos";
@@ -10,7 +10,7 @@ import { submit } from "../agent";
 import { Attachment, attached, askInput, dropLastAttachment, takeAttachments } from "../attachments";
 import { above, draft, scroll, insertText, projectPath } from "../ui";
 import { modelName } from "../registry";
-import { hideFor, moveSuggestion, suggested } from "../completion";
+import { accept, hideFor, moveSuggestion } from "../completion";
 import { Sugerencias, Tabulador } from "./sugerencias";
 
 const noLines: string[] = [];
@@ -40,10 +40,10 @@ export function Entrada(): View {
     if (all.startsWith("/")) runCommand(all.trim());
     else submit(all.trim().length == 0 ? "Mira lo adjunto." : all, takeAttachments(all));
   };
-  // Con la lista de órdenes abierta, enter es para la marcada.
+  // Con la lista abierta, enter es para lo marcado: puede que solo haya que escribirlo.
   const enter = (typed: string) => {
-    const order: string = suggested(typed);
-    send(order.length > 0 ? order : typed);
+    const text: string = accept(typed);
+    if (text.length > 0 || typed.length == 0) send(text);
   };
   const recall = (delta: number) => {
     const past: string[] = history.peek();

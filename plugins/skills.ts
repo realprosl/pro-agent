@@ -4,13 +4,14 @@
 //   tool:skill      JSON {"name", "file"?, "offset"?} -> las instrucciones, o un fichero suyo
 //   start:skills    cuáles hay, para la pantalla de inicio
 //   command:skill   /skill: ver, instalar, quitar y usar
+//   complete:skills los nombres detrás de /skill
 //
 // El formato está en skills/format.ts, las carpetas en skills/store.ts y la
 // instalación en skills/install.ts.
 import { readFileSync, rmSync, statSync } from "estatic:fs";
 import JSON from "estatic:json";
 import { jsonEscape } from "estatic:json";
-import { option, page, parseTranscript } from "../common";
+import { option, page, parseTranscript, record } from "../common";
 import { line, field } from "../views";
 import { realPath, resolveInside } from "../paths";
 import { Skill, summary } from "../skills/format";
@@ -25,7 +26,7 @@ const maxCatalog: number = 16000;
 const maxFile: number = 4194304;
 let cloned: string = "";   // la copia del repositorio mientras se instala
 
-@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill,start:skills\ncommand:skill: instala, enseña y quita skills\ntool:skill: carga las instrucciones de una skill"; }
+@dlexport("plugin_info") function info(): string { return "skills\nprompt:skills,tool:skill,command:skill,start:skills,complete:skills\ncommand:skill: instala, enseña y quita skills\ntool:skill: carga las instrucciones de una skill"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   const root: string = realPath(option(options, "tool_root", "."));
@@ -134,6 +135,16 @@ function command(payload: string): Result<string> {
   return err<string>("no hay ninguna skill " + parts[0] + " (/skill las enseña)");
 }
 
+function completed(typed: string): string {
+  if (typed.startsWith("/skill ") == false) return "";
+  const removing: boolean = typed.startsWith("/skill remove ");
+  const order: string = removing ? "/skill remove " : "/skill ";
+  const rows: string[][] = scan().skills.map((s: Skill): string[] => [s.name, summary(s.description)]);
+  if (removing == false) { rows.push(["install", "descarga una: usuario/repo, url o carpeta"]); rows.push(["remove", "quita una"]); }
+  return rows.filter((row: string[]): boolean => (order + row[0]).startsWith(typed))
+    .map((row: string[]): string => record(removing ? "run" : "option", row[0] + "\n" + order + row[0] + (removing ? "" : " ") + "\n" + row[1].replaceAll("\n", " "))).join("");
+}
+
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service == "prompt:skills") return ok(catalog());
   if (service == "start:skills") {
@@ -142,6 +153,10 @@ function command(payload: string): Result<string> {
   }
   if (service == "tool:skill") return load(payload);
   if (service == "command:skill") return command(payload);
+  if (service == "complete:skills") {
+    const parsed = parseTranscript(payload);
+    return parsed.isOk() ? ok(completed(parsed.value().contents[0])) : err<string>(parsed.error());
+  }
   return err<string>("servicio desconocido: " + service);
 }
 

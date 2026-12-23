@@ -92,6 +92,34 @@ export function commandDetail(name: string): string {
   return "";
 }
 
+// Cambia cada vez que se carga o se quita un plugin.
+let version: number = 0;
+export function pluginsVersion(): number { return version; }
+
+/** Lo que se puede poner según lo escrito (servicios "complete:…"). Si dos plugins ofrecen el mismo, vale el último. */
+export function completions(payload: string): string[] {
+  const all: string[] = servicesOf("complete:").filter((name: string): boolean => name != "list");
+  const names: string[] = all.filter((name: string, i: number): boolean => all.indexOf(name) == i);
+  const out: string[] = [];
+  for (const name of names) {
+    const last: Plugin[] = plugins.filter((p: Plugin): boolean => p.services.includes("complete:" + name)).slice(-1);
+    for (const plugin of last) {
+      const reply = callPlugin(plugin.handle, "complete:" + name, payload);
+      if (reply.isOk() && reply.value().length > 0) out.push(reply.value());
+    }
+  }
+  return out;
+}
+
+/** ¿Hay quien enseñe la lista? Sin él no hay autocompletado, tampoco el de los demás plugins. */
+export function hasCompletionView(): boolean { return plugins.some((p: Plugin): boolean => p.services.includes("complete:list")); }
+
+/** Cómo se enseña eso (la vista de "complete:list"). También vale el último. */
+export function completionView(surface: string, payload: string): string {
+  const last: Plugin[] = plugins.filter((p: Plugin): boolean => p.services.includes("complete:list")).slice(-1);
+  return last.map((p: Plugin): string => pluginView(p.handle, surface, "complete:list", payload)).join("");
+}
+
 // Lo que los plugins añaden al prompt del sistema (servicios "prompt:…").
 export function promptSections(): string {
   let out: string = "";
@@ -280,8 +308,9 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
   let placed: boolean = false;
   for (const plugin of plugins) {
     let clash: string = plugin.name == fresh.name ? "el nombre " + fresh.name : "";
-    // Los ganchos se encadenan: puede haber varios del mismo evento. Y varios modelos.
-    for (const service of fresh.services) { if (service.startsWith("hook:") == false && service.startsWith("llm:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
+    // Los ganchos se encadenan: puede haber varios del mismo evento. Y varios modelos; y
+    // de lo que completa, manda el último.
+    for (const service of fresh.services) { if (service.startsWith("hook:") == false && service.startsWith("llm:") == false && service.startsWith("complete:") == false && plugin.services.includes(service)) clash = "el servicio " + service; }
     if (clash.length == 0) { next.push(plugin); continue; }
     if (replace == false) {
       unloadPlugin(fresh.handle);
@@ -297,6 +326,7 @@ export function addPlugin(path: string, replace: boolean, starting: boolean): Re
     return err<string>("el agente se quedaría sin modelo");
   }
   plugins = next;
+  version = version + 1;
   for (const plugin of old) unloadPlugin(plugin.handle);
   return ok(fresh.name);
 }
@@ -337,6 +367,7 @@ export function removePlugin(name: string): Result<string, string> {
   if (missingModel(next)) return err<string>("el agente se quedaría sin modelo; para cambiarlo usa /plugin load ruta --replace");
   const old: Plugin[] = plugins.filter((p: Plugin): boolean => p.name == name);
   plugins = next;
+  version = version + 1;
   for (const plugin of old) unloadPlugin(plugin.handle);
   return ok(name);
 }
