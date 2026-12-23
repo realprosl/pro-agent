@@ -9,15 +9,15 @@ lleva el bucle *modelo → herramienta → modelo*, las sesiones y los procesos 
 ## Uso
 
 ```bash
-etsc install                      # descarga easy-ui y la librería de WhatsApp
-./build.sh                        # plugins y build/whatsapp-bridge
-etsc build --release              # build/pro-agent
+./install.sh                      # lo compila todo y prepara Whisper para dictar (--no-voice: sin Whisper)
 export DEEPSEEK_API_KEY=...
 cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera la última sesión
 ```
 
 La primera vez tarda varios minutos, más en un equipo modesto. No uses `--tree` con poca memoria: compila todo como un solo fichero y
-llega a casi 3 GB.
+llega a casi 3 GB. Paso a paso, `install.sh` hace `etsc install` (easy-ui y la librería de WhatsApp), `./build.sh` (los plugins y
+`build/whatsapp-bridge`), `etsc build --release` (`build/pro-agent`) y lo mismo que `/voice install`. Si Whisper no se puede
+preparar, avisa y lo demás queda listo.
 
 | Teclas | |
 |---|---|
@@ -328,19 +328,39 @@ una «y» no contesta a un permiso.
 
 Pulsa `ctrl+r` o el botón de play/pausa de unos cascos Bluetooth, espera el pitido y habla. Termina solo al callar (o
 repitiendo), y `esc` lo cancela. Lo dictado con los cascos **se envía**; con `ctrl+r` se escribe donde está el
-cursor. Todo ocurre en tu equipo con [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y el audio se borra al terminar.
+cursor. El audio se borra al terminar.
 
-**¿Va lento?** `/voice-deep` hace que transcriba la [API de voz de DeepSeek](https://api-docs.deepseek.com/guides/asr/)
-con tu misma `DEEPSEEK_API_KEY`, aunque estés chateando con otro modelo. No hay que instalar Whisper, y lo demás funciona
-igual. A cambio, **el audio se envía a DeepSeek** y se paga aparte, por segundos. Detecta el idioma sola y cada dictado
-dura 115 segundos como mucho. Se recuerda entre sesiones; `/voice-deep off` vuelve a Whisper. Es un plugin aparte
-(`plugins/voice_deep.ts`).
+**Quién transcribe** lo dice la línea `voice` de `tui.conf`, y no depende del modelo con el que hablas: puedes chatear con Claude y
+dictar con DeepSeek.
 
-Con Whisper:
+```
+voice whisper        # por defecto: en tu equipo, con whisper.cpp; el audio no sale de él
+voice deepseek       # o gemini, openai, groq, mistral, openrouter
+voice gemini gemini-3.8-flash      # con otro modelo de ese servicio
+```
 
-1. `/voice install` compila whisper.cpp y descarga el modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un
-   equipo lento, `/voice install small-q5_1` (181 MB) y `option voice_model small-q5_1` en `tui.conf`. Necesita git,
-   cmake, un compilador de C++ y curl. Mientras tanto se ve qué está haciendo, cuánto lleva y el tiempo; `esc` lo cancela.
+| | Clave | Modelo, si no dices otro |
+|---|---|---|
+| `deepseek` | `DEEPSEEK_API_KEY` | su [servicio de voz](https://api-docs.deepseek.com/guides/asr/): detecta el idioma sola y graba 115 segundos como mucho |
+| `gemini` | `GEMINI_API_KEY` | `gemini-flash-latest` |
+| `openai` | `OPENAI_API_KEY` | `gpt-transcribe` |
+| `groq` | `GROQ_API_KEY` | `whisper-large-v3-turbo` |
+| `mistral` | `MISTRAL_API_KEY` | `voxtral-mini-latest` |
+| `openrouter` | `OPENROUTER_API_KEY` | `openai/whisper-large-v3` |
+
+- Con un servicio, **el audio se le envía** y se paga aparte. La clave es la variable exportada o la guardada con `/models key gemini`.
+- **Si falla** (sin clave, sin saldo, sin red…), lo dice y transcribe Whisper la misma grabación: no hay que repetir.
+- `/voice use deepseek` lo cambia en marcha y **lo guarda en `tui.conf`** (solo toca esa línea). Detrás de `/voice use ` sale la lista de
+  servicios, con los que tienen la clave puesta y el que está en uso.
+- Claude no tiene servicio de voz. Los servicios están en `voice/cloud.ts`; otro que funcione igual, con
+  `option voice_<servicio>_url` y `option voice_<servicio>_key_env`.
+
+Lo que hace falta:
+
+1. Whisper lo prepara `install.sh`. Si no, `/voice install` compila [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y descarga el
+   modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un equipo lento, `/voice install small-q5_1` (181 MB) y
+   `option voice_model small-q5_1` en `tui.conf`. Necesita git, cmake, un compilador de C++ y curl. Mientras tanto se ve qué está
+   haciendo, cuánto lleva y el tiempo; `esc` lo cancela.
 2. `/voice` dice qué falta. La primera vez, el botón necesita permiso: muestra la orden, que solo abre los botones de
    cascos (dispositivos `(AVRCP)`), no tu teclado.
 3. Instala `evtest`. Con él, el botón es solo de pro-agent mientras está abierto; sin él, la música responde también.
@@ -561,7 +581,8 @@ Un plugin es una **lógica** y, si la necesita, una **vista**. Es un fichero `.t
 con `@dlexport`:
 
 - `plugin_info()` → `nombre\nservicios separados por comas\ndescripciones`.
-- `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`.
+- `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`. Una línea que empieza por el nombre de un plugin
+  (`voice deepseek`, de `libvoice.so`) es para él y le llega como la opción `voice`; `config_file` es la ruta del `.conf`.
 - `plugin_schema()` (herramientas): su definición JSON (`name`, `description`, `parameters`).
 - `plugin_call(servicio, carga)`: la lógica, obligatoria. Atiende un servicio; los errores van en el `Result`.
 - `plugin_view(superficie, servicio, carga)` (opcional): la vista. Para `terminal` devuelve registros de

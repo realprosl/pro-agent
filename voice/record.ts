@@ -1,17 +1,17 @@
 // Graba hasta que se deja de hablar y lo transcribe. Se ejecuta en un proceso aparte
 // (worker:voice-record), así que puede esperar. Va diciendo cómo va, una línea cada vez:
-//   listening · level <0-8> · transcribing · text <lo dicho> · nothing <por qué> · error <por qué>
-// Con /voice-deep no transcribe: deja la grabación (dictado.wav) y dice «recorded <carpeta>».
+//   listening · level <0-8> · transcribing · text <lo dicho> · nothing <por qué> · error <por qué> · fallback <por qué>
+// Transcribe el servicio elegido (cloud.ts) y, si no puede, Whisper con la misma grabación: no hay que repetir.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync } from "estatic:fs";
 import { spawnSync } from "estatic:child_process";
-import { Settings, voiceFolder, whisperPath, modelPath, recorder, hasProgram, deepChosen } from "./setup";
+import { Settings, voiceFolder, whisperPath, modelPath, recorder, hasProgram, chosenService, serviceProblem, whisperReady } from "./setup";
+import { Service, cloudTranscribe } from "./cloud";
 
 const rate: number = 16000;
 const step: number = 0.1;              // cada cuánto se mira, en segundos
 const silence: number = 1.4;           // callado este tiempo, ha terminado
 const patience: number = 8;            // sin decir nada, se deja
 const longest: number = 180;
-const deepLongest: number = 115;       // la API admite 120
 
 // Bytes sueltos: el dialecto escribe en UTF-8 los códigos de más de 127, printf no.
 function bytes(octal: string): string { return spawnSync("printf", ["%b", octal]).stdout; }
@@ -78,21 +78,18 @@ export function spoken(output: string): string {
 
 // `stop` es un fichero: si aparece, se deja de grabar ya.
 export function recordAndTranscribe(s: Settings, stop: string): void {
-  const whisper: string = whisperPath(s);
-  const model: string = modelPath(s);
   const record: string = recorder(s);
   if (record.length == 0) { print("error no hay con qué grabar: instala pulseaudio-utils (parecord) o pipewire (pw-record)"); return; }
-  const deep: boolean = deepChosen();
-  if (deep == false && (whisper.length == 0 || model.length == 0)) { print("error falta Whisper: escribe /voice install"); return; }
+  const services: Service[] = chosenService(s);
+  if (services.length == 0 && whisperReady(s) == false) { print("error falta Whisper: escribe /voice install"); return; }
   mkdirSync(voiceFolder(), { recursive: true });
   // Lo que quedó de dictados cancelados a medias.
   spawnSync("find", [voiceFolder(), "-maxdepth", "1", "-name", "grabando-*", "-mmin", "+10", "-exec", "rm", "-rf", "{}", "+"]);
   const made = spawnSync("mktemp", ["-d", voiceFolder() + "/grabando-XXXXXX"]);
   if (made.status != 0) { print("error no se puede escribir en " + voiceFolder()); return; }
   const folder: string = made.stdout.trim();
-  if (listen(s, stop, folder, record, deep ? deepLongest : longest) == false) { rmSync(folder, { recursive: true }); return; }
-  if (deep) { print("recorded " + folder); return; }
-  transcribe(s, folder, whisper, model);
+  if (listen(s, stop, folder, record, services.length > 0 ? services[0].longest : longest) == false) { rmSync(folder, { recursive: true }); return; }
+  if (services.length == 0) transcribe(s, folder); else transcribeWith(services[0], s, folder);
   // El audio no se conserva.
   rmSync(folder, { recursive: true });
 }
@@ -157,10 +154,24 @@ function listen(s: Settings, stop: string, folder: string, record: string, limit
   return true;
 }
 
-function transcribe(s: Settings, folder: string, whisper: string, model: string): void {
-  const threads: string = spawnSync("nproc", []).stdout.trim();
-  const done = spawnSync(whisper, ["-m", model, "-f", folder + "/dictado.wav", "-l", s.language, "--no-timestamps", "--no-prints", "--threads", threads.length > 0 ? threads : "4", "--prompt", s.hint]);
-  if (done.status != 0) { print("error whisper falló: " + done.stderr.trim().replaceAll("\n", " ")); return; }
-  const text: string = spoken(done.stdout);
+function told(output: string): void {
+  const text: string = spoken(output);
   print(text.length > 0 ? "text " + text : "nothing no se ha entendido nada");
+}
+
+function transcribeWith(service: Service, s: Settings, folder: string): void {
+  const lacks: string = serviceProblem(service);
+  const heard = lacks.length > 0 ? err<string>(lacks) : cloudTranscribe(service, folder, s.language, s.hint);
+  if (heard.isOk()) { told(heard.value()); return; }
+  const why: string = service.label + ": " + heard.error();
+  if (whisperReady(s) == false) { print("error " + why + ". Whisper lo haría en su lugar, pero falta: /voice install"); return; }
+  print("fallback " + why);
+  transcribe(s, folder);
+}
+
+function transcribe(s: Settings, folder: string): void {
+  const threads: string = spawnSync("nproc", []).stdout.trim();
+  const done = spawnSync(whisperPath(s), ["-m", modelPath(s), "-f", folder + "/dictado.wav", "-l", s.language, "--no-timestamps", "--no-prints", "--threads", threads.length > 0 ? threads : "4", "--prompt", s.hint]);
+  if (done.status != 0) { print("error whisper falló: " + done.stderr.trim().replaceAll("\n", " ")); return; }
+  told(done.stdout);
 }

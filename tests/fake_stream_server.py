@@ -58,6 +58,14 @@ class Handler(BaseHTTPRequestHandler):
             busy = good and os.path.exists(LOG + ".saturado")
             self.send_response(503 if busy else 200 if good else 401); self.end_headers()
             self.wfile.write(json.dumps({"request_id": "1", "text": "Desde la «nube».", "duration_ms": 1000} if good and not busy else {"error": {"message": "no"}}).encode()); return
+        if self.path == "/v1/audio/transcriptions":   # la voz, como OpenAI
+            with open(LOG + ".voz", "wb") as f: f.write(raw)
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"text": "Por el fichero."}).encode()); return
+        if self.path == "/voz/chat/completions":   # la voz dentro de un mensaje, como Gemini, que mete los errores en una lista
+            with open(LOG + ".voz", "wb") as f: f.write(raw)
+            bad = json.loads(raw)["model"] == "sordo"
+            self.send_response(400 if bad else 200); self.end_headers()
+            self.wfile.write(json.dumps([{"error": {"message": "no admite audio"}}] if bad else {"choices": [{"message": {"role": "assistant", "content": "Por el mensaje."}}]}).encode()); return
         try: request = json.loads(raw.decode("utf-8"))
         except ValueError as error:   # como las API reales: UTF-8 no válido = 400
             self.send_response(400); self.end_headers()

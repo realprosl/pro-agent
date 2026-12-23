@@ -1,14 +1,18 @@
 // Lo que hace falta para transcribir: grabadora, whisper.cpp, un modelo y, para el botón
-// de los cascos, permiso para leerlo.
+// de los cascos, permiso para leerlo. Y quién transcribe.
 import process from "estatic:process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "estatic:fs";
 import { spawnSync } from "estatic:child_process";
 import { option, shellQuote } from "../common";
+import { keyValue } from "../keys";
+import { Service, serviceNames, servicesNamed } from "./cloud";
 
 export class Settings {
   model: string; whisper: string; language: string; hint: string; source: string; device: string;
   button: boolean; beep: boolean; send: string;
-  constructor() { this.model = "large-v3-turbo-q5_0"; this.whisper = ""; this.language = "es"; this.hint = ""; this.source = ""; this.device = "(AVRCP)"; this.button = true; this.beep = true; this.send = "button"; }
+  use: string;             // quién transcribe: "whisper" o "<servicio> [modelo]"
+  options: string;         // la configuración, para lo que se cambie de cada servicio
+  constructor() { this.model = "large-v3-turbo-q5_0"; this.whisper = ""; this.language = "es"; this.hint = ""; this.source = ""; this.device = "(AVRCP)"; this.button = true; this.beep = true; this.send = "button"; this.use = "whisper"; this.options = ""; }
 }
 
 export function readSettings(options: string): Settings {
@@ -22,20 +26,70 @@ export function readSettings(options: string): Settings {
   s.button = s.device != "off";
   s.beep = option(options, "voice_beep", "on") != "off";
   s.send = option(options, "voice_send", s.send);
+  s.options = options;
   return s;
 }
 
 export function voiceFolder(): string { return (process.env["HOME"] ?? "") + "/.pro-agent/voice"; }
 
-// Quién transcribe: con /voice-deep encendido, ese plugin; si no, Whisper aquí mismo.
-function choiceFile(): string { return voiceFolder() + "/voice-deep"; }
-export function deepChosen(): boolean { return existsSync(choiceFile()); }
-export function chooseDeep(on: boolean): boolean {
-  mkdirSync(voiceFolder(), { recursive: true });
-  if (on) return writeFileSync(choiceFile(), "").isOk();
-  rmSync(choiceFile());
-  return deepChosen() == false;
+function wordsOf(text: string): string[] { return text.split(" ").filter((word: string): boolean => word.length > 0); }
+
+/** Por qué no vale lo que sigue a «voice» en la configuración o a /voice, o "". */
+export function useProblem(text: string): string {
+  const words: string[] = wordsOf(text);
+  if (words.length == 0 || words.length > 2 || (words[0] != "whisper" && servicesNamed(words[0]).length == 0)) return "no sé transcribir con «" + text + "». Vale: whisper, " + serviceNames().join(", ") + ", y detrás, si quieres, el modelo";
+  if (words.length == 2 && words[0] == "deepseek") return "la voz de deepseek no tiene modelos para elegir";
+  return "";
 }
+
+/** Cambia quién transcribe. Con Whisper, el modelo es el de su equipo. */
+export function chooseUse(s: ref<Settings>, text: string): void {
+  const words: string[] = wordsOf(text);
+  s.use = words.join(" ");
+  if (words[0] == "whisper" && words.length == 2) s.model = words[1];
+}
+
+function isUse(row: string): boolean { return (row.replaceAll("\t", " ").trim() + " ").startsWith("voice "); }
+
+/** Lo que dice ahora la línea «voice» del fichero: con el agente en marcha, las opciones son las de cuando se abrió. */
+export function savedUse(options: string): string {
+  const read = readFileSync(option(options, "config_file", ""));
+  if (read.isOk() == false) return option(options, "voice", "whisper");
+  for (const row of read.value().split("\n")) { if (isUse(row)) return row.split("#")[0].replaceAll("\t", " ").trim().substring(5).trim(); }
+  return "whisper";
+}
+
+/** Lo deja puesto en la línea «voice» de la configuración (el tui.conf), sin tocar nada más. */
+export function saveUse(s: constRef<Settings>): boolean {
+  const path: string = option(s.options, "config_file", "");
+  const read = readFileSync(path);
+  if (read.isOk() == false) return false;
+  const rows: string[] = read.value().split("\n");
+  const at: number = rows.findIndex((row: string): boolean => isUse(row));
+  const fresh: string = "voice " + s.use;
+  if (at < 0) return writeFileSync(path, read.value() + (read.value().endsWith("\n") ? "" : "\n") + fresh + "\n").isOk();
+  const note: number = rows[at].indexOf("#");
+  rows[at] = fresh + (note < 0 ? "" : "   " + rows[at].substring(note));
+  return writeFileSync(path, rows.join("\n")).isOk();
+}
+
+/** El servicio elegido; ninguno si transcribe Whisper. */
+export function chosenService(s: constRef<Settings>): Service[] {
+  const words: string[] = wordsOf(s.use);
+  const options: string = "" + s.options;
+  const model: string = words.length > 1 ? words[1] : "";
+  return servicesNamed(words[0]).map((one: Service): Service => {
+    return { name: one.name, label: one.label, kind: one.kind, url: option(options, "voice_" + one.name + "_url", one.url), key: option(options, "voice_" + one.name + "_key_env", one.key), model: model.length > 0 ? model : one.model, fields: one.fields, longest: one.longest };
+  });
+}
+
+/** Qué le falta a un servicio, o "". */
+export function serviceProblem(one: constRef<Service>): string {
+  if (keyValue(one.key).length == 0) return "falta la clave " + one.key;
+  return hasProgram("curl") ? "" : "falta curl";
+}
+
+export function whisperReady(s: Settings): boolean { return whisperPath(s).length > 0 && modelPath(s).length > 0; }
 
 export function hasProgram(name: string): boolean { return spawnSync("/bin/sh", ["-c", "command -v \"$1\" >/dev/null 2>&1", "sh", name]).status == 0; }
 
@@ -68,6 +122,7 @@ const models: string[] = ["large-v3-turbo-q5_0", "small-q5_1"];
 const hashes: string[] = ["e050f7970618a659205450ad97eb95a18d69c9ee", "6fe57ddcfdd1c6b07cdcc73aaf620810ce5fc771"];
 const sizes: number[] = [547, 181];   // en MB
 
+export function whisperModels(): string[] { return models.map((name: string, i: number): string => name + "\n" + numberToString(sizes[i]) + " MB" + (i == 0 ? ", el mejor" : ", más rápido")); }
 export function knownModel(name: string): boolean { return models.includes(name); }
 
 // Compila whisper.cpp si no está y descarga el modelo, comprobando los dos. Va diciendo
