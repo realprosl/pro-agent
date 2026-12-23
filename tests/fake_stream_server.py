@@ -54,6 +54,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as error:   # como las API reales: UTF-8 no válido = 400
             self.send_response(400); self.end_headers()
             self.wfile.write(json.dumps({"error": {"message": "cuerpo no válido: %s" % error}}).encode()); return
+        if self.path == "/mcp":   # la búsqueda en internet: responde como Exa
+            open(LOG + ".web", "a").write(json.dumps({"key": self.headers.get("x-api-key"), "accept": self.headers.get("Accept"), "body": request}) + "\n")
+            args = request["params"]["arguments"]; what = args.get("query") or args["urls"][0]
+            if "agotado" in what: self.send_response(429); self.end_headers(); self.wfile.write(b'{"jsonrpc":"2.0","error":{"code":-32000,"message":"You have hit the rate limit"},"id":1}'); return
+            if "roto" in what: self.send_response(200); self.end_headers(); self.wfile.write(b"<html>"); return
+            found = "Title: Notas de «Nube» 2\nURL: https://nube.example/notas#v2\nHighlights:\nSale el 3 de enero." if "query" in args else "# Notas\nVersión 2. Sigue en [esto](https://nube.example/mas)." + ("x" * 60000 if "larga" in what else "")
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+            self.wfile.write(("event: message\ndata: " + json.dumps({"result": {"content": [{"type": "text", "text": found}]}, "jsonrpc": "2.0", "id": 1}, ensure_ascii=False) + "\n\n").encode()); return
         if LOG:
             with open(LOG, "a") as log: log.write(json.dumps(request) + "\n")
         if self.headers.get("Authorization") != "Bearer test-key":

@@ -17,7 +17,7 @@ const own: string[][] = [
 
 const usage: string[][] = [["compact", " [qué conservar]"], ["model", " [nombre]"]];
 
-const keys: string = "enter envía · alt+enter o \\ al final: otra línea · esc cancela\n/ enseña las órdenes, y tab completa la marcada\npgup/pgdn desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta";
+const keys: string = "enter envía · alt+enter o \\ al final: otra línea · esc cancela\n/ enseña las órdenes, y tab completa la marcada\npgup/pgdn o mayús+↑/↓ desplazan · ↑/↓ historial · ctrl+o salida completa · ctrl+b barra de agentes · ctrl+c sale\nctrl+v pega del portapapeles (imagen o texto) · @ruta adjunta un archivo · ctrl+x quita el último adjunto\nctrl+r dicta";
 
 @dlexport("plugin_info") function info(): string {
   return "commands\n" + own.map((row: string[]): string => "command:" + row[0]).join(",") + "\ncommands: las órdenes de siempre (/help, /new, /model…)\n"

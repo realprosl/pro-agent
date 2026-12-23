@@ -4,6 +4,7 @@ import { Rule, parseRule, isAllowed, firstMatch, unclear, dangerousRemoval, rule
 import { globRegex } from "../search";
 import { Step, parseStep, clock } from "../tui/task_format";
 import { Area, Grid, Layout, Size, measure, naturals, parseLayout, settle, spanOf, startOf } from "../tui/grid";
+import { riskOf } from "../permissions/risk";
 import { exitProcess } from "estatic:process";
 
 let failures: number = 0;
@@ -83,6 +84,17 @@ same("clock 5", clock(5), "0:05");
 same("clock 83", clock(83), "1:23");
 same("clock 3723", clock(3723), "1:02:03");
 
+// El modo automático. Lo que se hace sin preguntar…
+const calm: string[] = ["npm test", "npm run build && npm test", "git status", "git diff HEAD~1 | head -50", "git add -A && git commit -m 'arregla el pie'", "ls -la src", "cat src/a.ts", "mkdir -p out && cp a.txt out/", "make -j4 2>&1 | tail -20", "for f in src/*.ts; do wc -l $f; done",
+  "echo hola > out/a.txt", "python3 script.py", "python -m pytest -q", "node build.js", "grep -rn \"/api/users\" src", "sed -n '1,20p' a.ts", "cd src && ls", "cargo build --release", "go test ./...", "test -f a && echo si || echo no", "find . -name '*.ts'", "find . -name '*.ts' -exec wc -l {} +", "timeout 60 npm test",
+  "cat /tmp/x.log", "ls /home/yo/proj/src", "ls ~/proj/src", "FOO=1 npm test", "./run.sh", "bash scripts/build.sh", "git log --oneline | grep fix", "git checkout -b nueva", "echo $(git rev-parse HEAD)", "command -v node >/dev/null && node -v", "npm run lint -- --fix", "touch a b", "cat a <<'EOF'\nhola\nEOF"];
+// …y lo que se pregunta.
+const risky: string[] = ["rm a.txt", "rm -rf build", "curl https://x.y", "wget -q x", "sudo ls", "git push", "git -C sub push origin main", "git reset --hard", "git clean -fd", "git checkout -- a.ts", "git -c core.pager=x log", "git remote add o u", "npm install left-pad", "npx cosa", "pip install x", "python3 -m pip install x", "python3 -c 'import os'",
+  "node -e '1'", "sh -c 'ls'", "echo ls | sh", "bash -lc ls", "cat ~/.ssh/id_rsa", "cat /etc/passwd", "cat ../otro/a", "ls $HOME", "printenv", "env", "echo $DEEPSEEK_API_KEY", "echo \"${MY_TOKEN}\"", "find . -name x -delete", "find . -exec rm {} \\;", "ls | xargs rm", "timeout 5 curl x", "kill 12", "if true; then rm a; fi", "echo $(curl x)", "echo \"$(curl x)\"",
+  "echo `wget x`", "(rm a)", "{ rm a; }", "$X a", "c'u'rl x", "cu\\rl x", "/usr/bin/curl x", "echo x > /etc/hosts", "echo x > ~/a", "echo x > .git/hooks/pre-commit", "sed -i s/a/b/ tui.conf", "cp a .husky/pre-push", "ls\nrm a", "ls & rm a", "a=1 rm b", "env X=1 rm b", "ssh host", "docker run x", "systemctl stop x", "python3 <<'EOF'\nprint(1)\nEOF", "", "eval ls", "while true; do ssh x; done", "ln -s /etc x"];
+for (const one of calm) same(`auto: ${one}`, riskOf(one, "/home/yo/proj", "/home/yo"), "");
+for (const one of risky) same(`se pregunta: ${one}`, riskOf(one, "/home/yo/proj", "/home/yo").length > 0 ? "sí" : "no", "sí");
+
 // La matriz: "nombre columna,fila anchoxalto" de cada cosa en 100x20, con 1 de separación y todo lo auto de 3 líneas.
 function layoutOf(text: string): Result<Layout, string> {
   const lines: string[] = text.split("; ");
@@ -118,5 +130,5 @@ for (const one of layouts) same(`matriz «${one[0]}» sin «${one[1]}»`, placed
 const two = layoutOf("columns 1fr 9; row 1fr a b; narrow 80; columns 1fr; row 1fr a");
 same("narrow", two.isOk() ? `${two.value().wide.areas.length} ${two.value().narrow.areas.length} ${two.value().below}` : two.error(), "2 1 80");
 
-print(failures == 0 ? "ok   reglas de permisos y matrices (" + numberToString(cases.length + paths.length + layouts.length) + " casos)" : numberToString(failures) + " fallo(s)");
+print(failures == 0 ? "ok   reglas de permisos y matrices (" + numberToString(calm.length + risky.length + cases.length + paths.length + layouts.length) + " casos)" : numberToString(failures) + " fallo(s)");
 exitProcess(failures == 0 ? 0 : 1);

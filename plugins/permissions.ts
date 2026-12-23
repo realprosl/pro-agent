@@ -4,7 +4,11 @@
 //   hook:tool.check       ver tui/hooks.ts
 //   permission:suggest    registros tool y args -> las reglas que lo permitirían, una por línea
 //   permission:remember   registros scope (session | project) y rules -> las guarda
-//   command:permissions   /permissions: verlas, añadirlas y quitarlas
+//   command:permissions   /permissions: verlas, añadirlas y quitarlas, y el modo
+//   start:permissions     dice el modo al empezar
+//
+// Dos modos (option permission_mode, o /permissions auto | ask para este proyecto): ask pregunta por todo lo
+// que no permita una regla; auto, solo por lo delicado (permissions/risk.ts).
 //
 // Las reglas salen de la configuración (allow, ask, deny), de ~/.pro-agent/permissions (las
 // guardadas para este proyecto) y de lo que se conteste en la sesión. Nunca de la carpeta
@@ -17,13 +21,17 @@ import { line, field } from "../views";
 import { realPath, resolveInside } from "../paths";
 import { Command, Script, parseScript } from "../permissions/shell";
 import { Rule, parseRule, ruleText, pathMatches, isAllowed, firstMatch, unclear, dangerousRemoval, ruleFor } from "../permissions/rules";
+import { riskOf, sensitivePart } from "../permissions/risk";
 
 let root: string = ".";
 let fixed: Rule[] = [];
 let session: Rule[] = [];
 let project: Rule[] = [];
+let mode: string = "ask";
+let projectMode: string = "";       // el elegido para este proyecto; "" si ninguno
+function automatic(): boolean { return (projectMode.length > 0 ? projectMode : mode) == "auto"; }
 
-@dlexport("plugin_info") function info(): string { return "permissions\nhook:tool.check,permission:suggest,permission:remember,command:permissions\ncommand:permissions: reglas de permisos"; }
+@dlexport("plugin_info") function info(): string { return "permissions\nhook:tool.check,permission:suggest,permission:remember,command:permissions,start:permissions\ncommand:permissions: cuándo se pregunta, y reglas de permisos"; }
 
 function home(): string { return process.env["HOME"] ?? ""; }
 function rulesFolder(): string { return home() + "/.pro-agent/permissions"; }
@@ -40,6 +48,9 @@ function readLine(text: string, origin: string): Result<Rule, string> {
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   root = realPath(option(options, "tool_root", "."));
   if (root.length == 0) return err<string>("tool_root no existe");
+  mode = option(options, "permission_mode", "ask");
+  if (mode != "ask" && mode != "auto") return err<string>("permission_mode es ask o auto");
+  projectMode = "";
   fixed = [];
   project = [];
   for (const text of options.split("\n")) {
@@ -52,6 +63,7 @@ function readLine(text: string, origin: string): Result<Rule, string> {
   if (saved.isOk()) {
     for (const text of saved.value().split("\n")) {
       if (text.trim().length == 0) continue;
+      if (text.startsWith("mode ")) { projectMode = text.substring(5).trim() == "auto" ? "auto" : "ask"; continue; }
       const rule = readLine(text.trim(), "proyecto");
       if (rule.isOk() == false) return err<string>(rulesFile() + ": " + rule.error());
       project.push(rule.value());
@@ -64,7 +76,7 @@ function rules(): Rule[] { return [...fixed, ...project, ...session]; }
 
 function saveProject(): boolean {
   mkdirSync(rulesFolder(), { recursive: true });
-  return writeFileSync(rulesFile(), project.map((r: Rule): string => r.kind + " " + ruleText(r) + "\n").join("")).isOk();
+  return writeFileSync(rulesFile(), (projectMode.length > 0 ? "mode " + projectMode + "\n" : "") + project.map((r: Rule): string => r.kind + " " + ruleText(r) + "\n").join("")).isOk();
 }
 
 function checkBash(args: string): string {
@@ -80,7 +92,10 @@ function checkBash(args: string): string {
   if (asked.length > 0) return "ask\nlo pide la regla ask " + asked;
   if (all.some((r: Rule): boolean => r.kind == "allow" && r.tool == "bash" && r.pattern.length == 0)) return "allow";
   const known: boolean = script.complex == false && script.commands.length > 0 && script.commands.every((c: Command): boolean => isAllowed(c, all));
-  return known ? "allow" : "pass";
+  if (known) return "allow";
+  if (automatic() == false) return "pass";
+  const risk: string = riskOf(command, root, home());
+  return risk.length == 0 ? "auto" : "pass\n" + risk;
 }
 
 // grep también lee ficheros: lo prohibido a read se excluye de la búsqueda. Los
@@ -118,6 +133,10 @@ function checkPath(tool: string, args: string): string {
   // Lo que hay en .git se ejecuta o cambia lo que hacen otras órdenes: se pregunta siempre.
   if ((tool == "write" || tool == "edit") && (path == ".git" || path.startsWith(".git/") || path.includes("/.git/"))) return "ask\ncambia ficheros internos de git";
   if (hidden.length > 0) return "replace\n" + limitGrep(args, hidden);
+  if (verdict == "pass" && automatic() && (tool == "write" || tool == "edit")) {
+    const part: string = sensitivePart(path);
+    return part.length == 0 ? "auto" : "pass\ncambia " + part;
+  }
   return verdict;
 }
 
@@ -125,7 +144,7 @@ function check(tool: string, args: string): string { return tool == "bash" ? che
 
 function suggest(tool: string, args: string): string {
   // Contra una regla ask o un aviso de peligro no vale recordar nada.
-  if (check(tool, args) != "pass") return "";
+  if (check(tool, args).startsWith("pass") == false) return "";
   if (tool != "bash") return tool;
   const script: Script = parseScript(field(args, "command"));
   if (script.complex) return "";
@@ -153,9 +172,14 @@ function remember(scope: string, text: string): Result<string> {
 function command(text: string): Result<string> {
   if (text.length == 0) {
     const all: string[] = rules().map((r: Rule): string => r.kind + " " + ruleText(r) + "\n  " + r.origin);
-    if (all.length == 0) all.push("No hay reglas: se pregunta antes de cada orden y cada cambio.");
-    all.push("· /permissions allow|ask|deny <regla> · /permissions remove <regla>");
+    all.push(automatic() ? "Modo auto: solo se pregunta por lo delicado (red, borrar, instalar, fuera del proyecto…)." : "Modo ask: se pregunta antes de cada orden y cada cambio que no permita una regla.");
+    all.push("· /permissions auto|ask · /permissions allow|ask|deny <regla> · /permissions remove <regla>");
     return ok("done\n" + all.join("\n"));
+  }
+  if (text == "auto" || text == "ask") {
+    projectMode = text;
+    if (saveProject() == false) return err<string>("no se puede guardar en " + rulesFolder());
+    return ok("done\n" + (text == "auto" ? "En este proyecto solo se pregunta por lo delicado." : "En este proyecto se pregunta por todo lo que no permita una regla."));
   }
   if (text.startsWith("remove ")) {
     const wanted: string = text.substring(7).trim();
@@ -173,6 +197,7 @@ function command(text: string): Result<string> {
 }
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
+  if (service == "start:permissions") return ok(automatic() ? "permisos: solo se pregunta por lo delicado (/permissions ask para preguntar por todo)" : "permisos: se pregunta por todo (/permissions auto para preguntar solo por lo delicado)");
   const parsed = parseTranscript(payload);
   if (parsed.isOk() == false) return err<string>(parsed.error());
   const values: string[] = parsed.value().contents;
