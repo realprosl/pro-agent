@@ -1,4 +1,4 @@
-// Una petición a un buscador, hecha con curl. La configuración (puede llevar la clave) y la respuesta van en
+// Una petición de un plugin (a un buscador, a un proveedor de modelos), hecha con curl. La configuración (puede llevar la clave) y la respuesta van en
 // ficheros que solo lee la persona y que se borran al acabar.
 import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
@@ -21,6 +21,13 @@ function quoted(text: string): string { return "\"" + text.replaceAll("\\", "\\\
 
 /** Deja la petición preparada y devuelve la orden ("exec\n…"). `name` distingue los ficheros de cada plugin. */
 export function post(name: string, url: string, headers: string[], body: string, seconds: number): Result<string> {
+  return prepare(name, url, ["Content-Type: application/json", ...headers], "data-binary = " + quoted(body) + "\n", seconds);
+}
+
+/** Lo mismo, para leer una dirección. */
+export function get(name: string, url: string, headers: string[], seconds: number): Result<string> { return prepare(name, url, headers, "", seconds); }
+
+function prepare(name: string, url: string, headers: string[], data: string, seconds: number): Result<string> {
   forget();
   const folder: string = (process.env["HOME"] ?? "") + "/.pro-agent/tmp";
   mkdirSync(folder, { recursive: true });
@@ -28,8 +35,8 @@ export function post(name: string, url: string, headers: string[], body: string,
   base = folder + "/" + name + "-" + numberToString(process.pid);
   spawnSync("/bin/sh", ["-c", "umask 077; rm -f \"$1.curl\" \"$1.out\"; : > \"$1.curl\"; : > \"$1.out\"", "sh", base]);
   const config: string = "silent\nshow-error\nconnect-timeout = 15\nmax-time = " + numberToString(seconds) + "\nmax-filesize = 5000000\nurl = " + quoted(url) + "\n"
-    + ["Content-Type: application/json", ...headers].map((header: string): string => "header = " + quoted(header) + "\n").join("")
-    + "data-binary = " + quoted(body) + "\noutput = " + quoted(base + ".out") + "\nwrite-out = \"http: %{http_code} %header{retry-after}\"\n";
+    + headers.map((header: string): string => "header = " + quoted(header) + "\n").join("")
+    + data + "output = " + quoted(base + ".out") + "\nwrite-out = \"http: %{http_code} %header{retry-after}\"\n";
   if (writeFileSync(base + ".curl", config).isOk() == false) return err<string>("no se puede escribir en " + folder);
   return ok("exec\n" + numberToString(seconds + 10) + "\ncurl -q -K " + shellQuote(base + ".curl"));
 }

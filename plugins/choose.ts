@@ -46,7 +46,7 @@ function Opcion(o: Option, chosen: boolean, label: number): View {
   // Si no caben todas, las de alrededor de la elegida.
   const rows: number = Math.max(3, data.count("height") - 12);
   const first: number = Math.max(0, Math.min(at - Math.floor(rows / 2), all.length - rows));
-  const label: number = Math.min(24, all.reduce((most: number, o: Option): number => Math.max(most, visibleWidth(o.label)), 0));
+  const label: number = Math.min(Math.max(24, Math.floor(width / 2)), all.reduce((most: number, o: Option): number => Math.max(most, visibleWidth(o.label)), 0));
   const shown: Option[] = all.slice(first, first + rows);
   const keys: string = record("keys", "up down enter");
   if (surface == "html") {

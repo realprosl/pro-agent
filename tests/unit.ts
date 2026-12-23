@@ -4,6 +4,7 @@ import { Rule, parseRule, isAllowed, firstMatch, unclear, dangerousRemoval, rule
 import { globRegex } from "../search";
 import { Step, parseStep, clock } from "../tui/task_format";
 import { Area, Grid, Layout, Size, measure, naturals, parseLayout, settle, spanOf, startOf } from "../tui/grid";
+import { Offer, Provider, matching, providers, readOffers, sameUrl, sizeOf } from "../models/catalog";
 import { riskOf } from "../permissions/risk";
 import { siteMatches, siteOf } from "../search/address";
 import { keep, piece } from "../search/pages";
@@ -132,6 +133,24 @@ for (const one of layouts) same(`matriz «${one[0]}» sin «${one[1]}»`, placed
 const two = layoutOf("columns 1fr 9; row 1fr a b; narrow 80; columns 1fr; row 1fr a");
 same("narrow", two.isOk() ? `${two.value().wide.areas.length} ${two.value().narrow.areas.length} ${two.value().below}` : two.error(), "2 1 80");
 
+// La lista de un proveedor: respuesta → "modelo:contexto", los nuevos primero.
+function offersIn(body: string): string {
+  const read = readOffers(body);
+  return read.isOk() ? read.value().map((o: Offer): string => o.id + ":" + o.context).join(" ") : read.error();
+}
+const lists: string[][] = [
+  ["{\"data\":[{\"id\":\"a\"},{\"id\":\"b\"}]}", "a: b:"], ["[{\"id\":\"a\",\"context_length\":8000}]", "a:8000"], ["{\"data\":[{\"id\":\"a\",\"created\":1},{\"id\":\"b\",\"created\":2}]}", "b: a:"],
+  ["{\"data\":[{\"id\":\"models/gemini-x\"},{\"id\":\"whisper-1\"},{\"id\":\"a b\"},{\"id\":\"a=b\"},{\"id\":\"#a\"},{\"id\":7},3]}", "gemini-x:"],
+  ["{\"data\":[{\"id\":\"a\",\"max_context_length\":131072},{\"id\":\"a\"}]}", "a:131072"], ["{\"data\":[]}", ""], ["<html>", "no ha dado una lista de modelos"], ["{}", "no ha dado una lista de modelos"]
+];
+for (const one of lists) same("lista " + one[0], offersIn(one[0]), one[1]);
+const found: Offer[] = [{ id: "casa/Uno-2", context: "", created: 0 }, { id: "casa/dos", context: "", created: 0 }];
+same("buscar", matching(found, "uno casa").map((o: Offer): string => o.id).join(" "), "casa/Uno-2");
+same("tamaños", ["900", "128000", "1048576", "2000000"].map((n: string, i: number): string => sizeOf(n, [900, 128000, 1048576, 2000000][i])).join(" · ") + sizeOf("", 0), "900 tokens · 128k tokens · 1M tokens · 2M tokens");
+same("la misma dirección", sameUrl("https://api.deepseek.com", "https://api.deepseek.com/v1/") ? "sí" : "no", "sí");
+const mine: Provider[] = [{ name: "", url: "https://api.deepseek.com/v1", key: "MIA" }, { name: "", url: "http://casa:1/v1", key: "OPENAI_API_KEY" }];
+const names: string = providers(mine, (key: string): boolean => key == "MIA").slice(0, 3).map((p: Provider): string => p.name + "=" + p.key).join(" ");
+same("lo que se usa va delante y con su clave; la de otro servidor no va a OpenAI", names, "deepseek=MIA casa:1=OPENAI_API_KEY gemini=GEMINI_API_KEY");
 // Direcciones: de qué sitio son. "" si no está claro.
 const sites: string[][] = [["https://Docs.Example.com/a?b#c", "docs.example.com"], ["http://example.com:8080", "example.com"], ["https://example.com.", "example.com"], ["https://example.com?x=/y", "example.com"],
   ["https://example.com@malo.net/", ""], ["https://example.com:a@malo.net/", ""], ["https://example.com\\@malo.net", ""], ["https://ex ample.com", ""], ["https://ex%61mple.com", ""], ["https://[::1]/", ""], ["ftp://example.com", ""], ["https:///x", ""]];

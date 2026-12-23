@@ -727,7 +727,7 @@ url = "http://127.0.0.1:" + open(server_port).read()
 other = {"OTRA_CLAVE": "test-key", "DEEPSEEK_API_KEY": "clave-de-deepseek"}
 def asked(): return last_request()["model"]
 pid, fd, s = start(env=other); wait(fd, s, "herramientas:")
-send(fd, "/models\r"); check("sin modelos guardados, dice cómo añadirlos", wait(fd, s, "No hay modelos guardados"), s)
+send(fd, "/models\r"); check("sin modelos guardados, está el de la configuración y dónde buscar más", wait(fd, s, "› base") and "más…" in s.text() and "lista de un proveedor" in s.text(), s); send(fd, "\x1b"); time.sleep(0.3)
 send(fd, "/models add otro model=fake-2 url=%s key=OTRA_CLAVE context=5000\r" % url); check("guarda uno", wait(fd, s, "Guardado otro"), s)
 send(fd, "/models add sinclave model=fake-3 url=%s key=NO_ESTA\r" % url); check("avisa si falta la variable", wait(fd, s, "Ojo: falta la variable"), s)
 send(fd, "/models add malo model=x url=%s key=sk-1234\r" % url); check("no admite una clave en vez de su variable", wait(fd, s, "no la clave") and "sk-1234" not in open(home + "/.pro-agent/models").read(), s)
@@ -757,6 +757,34 @@ see = script(["bash", {"command": "echo \"[$OTRA_CLAVE]\""}])
 run("--allow", "bash", "-p", see, env=other); check("bash no ve las claves de los guardados", results(see)[-1].strip() == "[]")
 pid, fd, s = start(); check("si al de por defecto le falta la clave, avisa y sigue con el de la configuración", wait(fd, s, "falta la variable de entorno OTRA_CLAVE") and "─ fake ─" in s.text(), s)
 send(fd, "/models remove otro\r"); check("se quita", wait(fd, s, "Quitado otro") and "otro" not in open(home + "/.pro-agent/models").read(), s)
+close(pid, fd); os.remove(home + "/.pro-agent/models")
+
+# Elegir de la lista que da el proveedor.
+host = url[7:]; stored_models = lambda: open(home + "/.pro-agent/models").read() if os.path.exists(home + "/.pro-agent/models") else ""
+asked_lists = lambda: [json.loads(l) for l in open(log + ".lista")] if os.path.exists(log + ".lista") else []
+pid, fd, s = start(env={"GROQ_API_KEY": "", "OTRA_CLAVE": "test-key"}); wait(fd, s, "herramientas:")
+send(fd, "/model\r"); wait(fd, s, "más…"); send(fd, "\x1b[A"); wait(fd, s, "› más…"); send(fd, "\r")
+check("más… enseña los proveedores, primero el que se usa", wait(fd, s, "› " + host) and "deepseek" in s.text() and "ollama" in s.text(), s)
+check("y qué clave le falta a cada uno", "falta GROQ_API_KEY" in s.text(), s)
+send(fd, "\r"); check("enseña los modelos del proveedor, los nuevos primero", wait(fd, s, "› fake-nuevo") and "200k tokens" in s.text() and "fake-viejo" in s.text(), s)
+check("solo los que son para conversar, y sin nombres raros", "embedding" not in s.text() and "malo" not in s.text(), s)
+send(fd, "\r"); check("elegir uno lo guarda y lo usa", wait(fd, s, "modelo: fake-nuevo") and stored_models() == "fake-nuevo model=fake-nuevo url=%s key=DEEPSEEK_API_KEY context=200000\n" % url, s)
+send(fd, "de la lista\r"); check("con su clave", wait(fd, s, "eco: de la lista") and asked() == "fake-nuevo", s); time.sleep(1.0)
+send(fd, "/models from %s\r" % host); check("la próxima vez sale como guardado", wait(fd, s, "200k tokens · guardado"), s); send(fd, "\r"); time.sleep(0.5); check("y no se guarda dos veces", stored_models().count("\n") == 1, s)
+send(fd, "/models from groq\r"); check("sin clave no pregunta", wait(fd, s, "falta la variable de entorno GROQ_API_KEY"), s)
+send(fd, "/models from nadie\r"); check("un proveedor que no existe", wait(fd, s, "no se conoce el proveedor nadie"), s)
+send(fd, "/models from %s/nada\r" % url); check("uno que no da la lista", wait(fd, s, "responde 404"), s)
+send(fd, "/models from http://127.0.0.1:1/v1\r"); check("uno que no contesta", wait(fd, s, "no se ha podido preguntar"), s)
+before = len(asked_lists()); send(fd, "/models from %s key=sk-1234\r" % url); check("ni aquí se admite una clave escrita", wait(fd, s, "no la clave") and len(asked_lists()) == before, s)
+send(fd, "/models from %s\r" % url); check("si pide clave, dice cómo ponerla", wait(fd, s, "pide una clave"), s)
+send(fd, "/models from %s key=OTRA_CLAVE\r" % url); check("y con su variable, la da", wait(fd, s, "› fake-nuevo"), s); send(fd, "\x1b"); time.sleep(0.3)
+send(fd, "/models from %s/muchos\r" % url); check("si son muchos, se busca escribiendo", wait(fd, s, "tiene 60 modelos") and wait(fd, s, "› casa0/modelo-0") and "60 en total" in s.text(), s)
+check("los nombres largos se leen enteros", "casa1/modelo-1-con-nombre-largo" in s.text(), s)
+send(fd, "casa2 -59"); check("con trozos del nombre", wait(fd, s, "› casa2/modelo-59-con-nombre-largo") and "casa0" not in s.text().split("╭")[-2][-300:], s)
+send(fd, "\r"); check("y enter lo elige", wait(fd, s, "modelo: casa2/modelo-59-con-nombre-largo") and "url=%s/muchos\n" % url in stored_models(), s)
+check("sin clave si no se dice ninguna", asked_lists()[-1] == {"path": "/muchos/models", "key": None}, s)
+send(fd, "/models from o"); check("/models from ofrece los proveedores", wait(fd, s, "› ollama") and "openrouter" in s.text(), s); send(fd, "\x7f" * 14); wait(fd, s, "escribe una petición")
+check("no deja ficheros con la clave", not [f for f in os.listdir(home + "/.pro-agent/tmp") if f.startswith("models-")] if os.path.exists(home + "/.pro-agent/tmp") else True)
 close(pid, fd); os.remove(home + "/.pro-agent/models")
 
 # --- La lista de órdenes ---
@@ -858,6 +886,7 @@ pid, fd, s = start_with(without("status", "usage", "welcome", "commands")); chec
 send(fd, "/help\r"); check("ni hay órdenes", wait(fd, s, "orden desconocida: /help"), s); close(pid, fd)
 
 # --- Sin conversación ni entrada: por la entrada y la salida ---
+r = lines_mode("/models from %s\n2\n" % url[7:]); check("por la entrada, la lista se elige por su número", "1  fake-nuevo" in r.stdout + r.stderr and "modelo: fake-viejo" in r.stdout + r.stderr); os.path.exists(home + "/.pro-agent/models") and os.remove(home + "/.pro-agent/models")
 r = lines_mode("hola\notra\n"); check("cada línea es un mensaje, y la salida son las respuestas", r.returncode == 0 and r.stdout == "eco: hola\neco: otra\n")
 r = lines_mode("sin salto"); check("la última puede no acabar en salto", r.stdout == "eco: sin salto\n")
 r = lines_mode("/tools\n/plugin\n/nada\n"); check("también las órdenes", "herramientas: read" in r.stderr and "llm-openai" in r.stdout and "orden desconocida: /nada" in r.stderr and r.returncode == 1)

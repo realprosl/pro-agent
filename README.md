@@ -101,7 +101,21 @@ option panel_git off        # no sale
 
 ## Modelos
 
-El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambiar de uno a otro:
+Para elegir uno de la lista de un proveedor: `/model`, `más…`, el proveedor y el modelo. Se guarda solo y se empieza a usar.
+
+```
+/models from                 los proveedores, primero los que tienen la clave puesta
+/models from deepseek        los modelos de uno, los más nuevos primero
+/models from openrouter/claude    solo los que lleven «claude»
+/models from https://mi.servidor/v1 key=MI_CLAVE    cualquier otro compatible con OpenAI
+```
+
+- Conoce DeepSeek, OpenAI, Gemini, OpenRouter, Groq, Mistral, xAI, Together, Ollama y LM Studio (`models/catalog.ts`), y añade
+  el de la configuración y los de los modelos guardados. La clave se lee de su variable (`DEEPSEEK_API_KEY`, `GROQ_API_KEY`…).
+- Si hay más de 40, deja la orden escrita: sigue escribiendo trozos del nombre y la lista se va quedando con los que encajan.
+- No salen los que por el nombre no son para conversar (voz, imagen, embeddings). El contexto se guarda si el proveedor lo dice.
+
+El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambiar de uno a otro. También se pueden escribir a mano:
 
 ```
 /models add flash  model=deepseek-flash url=https://api.deepseek.com key=DEEPSEEK_API_KEY context=1000000
