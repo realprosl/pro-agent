@@ -17,7 +17,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 
 | Servicio | Cuándo se llama | Responde |
 |---|---|---|
-| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>` o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit` o los de abajo) |
+| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>`, `choose\n<título>\n<registros>` (una lista para elegir: registros `option` con `<nombre>\n<la orden entera>\n<detalle>`), `attach\n<registros>` (los de `input:`, abajo: se adjunta a lo que se escribe), `callback\n<puerto>\n<ruta>\n<texto>` (espera a que el navegador vuelva a esa ruta de `127.0.0.1`; vuelve a llamar con el registro `callback`) o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit` o los de abajo) |
 | `tool:<nombre>` | el modelo usa la herramienta; la carga son sus argumentos en JSON (`field(carga, "x")`) | `done\n<resultado>` o `exec\n<segundos>\n<orden>` |
 | `panel:right:<nombre>` | pintar un panel en la barra derecha (`panel:bottom:` lo pone encima de la entrada) | `paintPanel(título, Componente, carga)` |
 | `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
@@ -27,7 +27,12 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `complete:list` | pintar la lista de lo que se ofrece. No es `plugin_call`: es su `plugin_view` | registros `item` (`<cuál>\n<lo pintado>`) y `line`; ver `paintList` en `panel.ts` |
 | `button:<nombre>` | un botón al pie (o donde diga `buttons` en la matriz), al que se llega con el tabulador. Con la carga vacía, lo que pone; con `press`, qué hace | el texto, o registros (`open` abre su ventana) |
 | `plugins:<nombre>` | cada vez que se pone o se quita un plugin; la carga son registros `on` y `off` con `<nombre>\n<para qué sirve>` | nada |
-| `hook:<evento>` | algo que hace el núcleo (`tool.check`, `tool.result`, `shell.wrap`, `tool.done`…); con `:last`, detrás de los demás | `pass`, `replace\n<texto>` o `deny\n<motivo>`; la tabla entera está en el README, «Escribir un plugin» |
+| `hook:<evento>` | algo que hace el núcleo; con `:last`, detrás de los demás | `pass`, `replace\n<texto>` o `deny\n<motivo>`; ver «Los ganchos» |
+| `prompt:<nombre>` | al montar el prompt del sistema: al arrancar, y tras una orden o al cambiar los plugins | un trozo de prompt, o nada |
+| `start:<nombre>` | al arrancar | una línea para la pantalla de inicio |
+| `secrets:<nombre>` | antes de cada orden de shell del agente | las variables de entorno que no debe ver, separadas por comas |
+| `input:paste`, `input:clipboard`, `input:message` | lo pegado, `ctrl+v` y el texto al enviarlo | registros `image` (`<nombre>\n<mime>\n<ruta>`), `file` (`<nombre>\n<texto>`), `text` (va a la entrada) o `error` |
+| `worker:<nombre>` | un registro `start` con `<nombre>\n<carga>`: se ejecuta en otro proceso, así que puede tardar | lo que escriba con `print` llega a `event:<nombre>` |
 | `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
 
 Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,
@@ -41,10 +46,26 @@ echo '50 descomprimiendo' >&3; tar xf datos.tar.gz
 Los registros se hacen con `record(tipo, texto)` y se concatenan:
 
 - `run` con `<nombre>\n<orden de shell>`: lanza un proceso en segundo plano; lo que escriba llega a `event:<nombre>`.
+- `start` con `<nombre>\n<carga>`: lanza el servicio `worker:<nombre>` en otro proceso; lo que escriba, igual. `stop` con `<nombre>` para los dos.
 - `refresh` con `<nombre>`: vuelve a pintar ese panel. `open` y `close`: su ventana.
 - `command` con una orden (`/model local`): la hace, como si la escribiera la persona.
 - `insert` (texto en la entrada), `send` (mensaje para el modelo), `status` (texto corto de estado), `notice`, `error`.
 - `on` y `off` con `<nombre>`: pone o quita ese plugin.
+
+## Los ganchos
+
+Un plugin con `hook:<evento>` se mete en lo que hace el núcleo. Van en el orden de carga y cada uno ve lo que dejó el anterior. A
+`plugin_call` siempre le llega `hook:<evento>`, aunque se declare con `:last`.
+
+| Evento | Recibe | Puede |
+|---|---|---|
+| `tool.check` | registros `tool`, `args` (JSON) y `said` (lo último que ha escrito la persona), antes de ejecutar | `replace` cambia los argumentos y `deny` lo impide. También `allow` (sin preguntar), `auto` (sin preguntar si hay alguien delante), `confirm\n<motivo>` (preguntar, salvo que otro lo permita) y `ask\n<motivo>` (preguntar siempre). Si falla, no se ejecuta |
+| `tool.result` | `tool`, `args`, `result` | cambiar lo que ve el modelo |
+| `tool.done` | `tool`, `args`, `how`, `result`: ya ha acabado | nada, solo enterarse. `how`: `approved`, `allow`, `auto` o `denied` |
+| `shell.wrap` | `tool`, `args`, `how`, `command` | cambiar la orden de shell justo antes de ejecutarla, o impedirla |
+| `output.file` | `tool`, `path` | limpiar el fichero de una salida larga |
+| `prompt.system` | el prompt entero, sin registros | cambiarlo |
+| `session.compact` | las instrucciones para resumir, sin registros | cambiarlas o impedirlo |
 
 ## Las partes de la pantalla
 

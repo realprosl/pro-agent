@@ -39,7 +39,7 @@ llega a casi 3 GB.
 | `ctrl+c` | salir |
 
 Órdenes: `/help`, `/new`, `/compact [qué conservar]`, `/model [nombre]`, `/models`, `/tools`, `/plugin`, `/web`, `/clear`, `/quit`, y las que
-añadan los plugins (`/skill`, `/attach`, `/permissions`).
+añadan los plugins (`/skill`, `/attach`, `/permissions`, `/plugin-create`).
 
 - **Cualquier API compatible con OpenAI**, solo con variables de entorno:
 
@@ -63,7 +63,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `create/`, `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -547,7 +547,17 @@ import { parseTranscript } from "pro-agent/common";
 
 ## Que lo escriba el agente
 
-Pídeselo: «ponme un panel con las tareas pendientes». Con la herramienta `plugin` lee la guía ([`docs/plugins.md`](docs/plugins.md)),
+```
+/plugin-create un panel con las tareas pendientes de TODO.md
+/plugin-create stop                       deja el encargo
+```
+
+La orden le da al modelo todo lo que necesita para escribirlo: cómo es Estatic, la guía entera, los plugins que ya hay y los pasos que
+tiene que seguir. Ese contexto va en el prompt del sistema (no llena la conversación) y se quita solo cuando el plugin queda instalado; hasta
+entonces, o hasta `stop`, sigue puesto, también tras `/new`. Antes de empezar mira que se pueda compilar. Es el plugin `plugin-create`
+(`plugins/plugin_create.ts` y `create/context.ts`).
+
+También vale pedírselo sin más: «ponme un panel con las tareas pendientes». Con la herramienta `plugin` lee la guía ([`docs/plugins.md`](docs/plugins.md)),
 escribe el código y lo propone. Si tiene errores, los corrige él; cuando está bien, ves el código y **decides tú**. Si
 aceptas, se compila y aparece al momento. Para cambiarlo, díselo; para quitarlo, `/plugin remove nombre`.
 
@@ -561,7 +571,7 @@ Un plugin es una **lógica** y, si la necesita, una **vista**. Es un fichero `.t
 con `@dlexport`:
 
 - `plugin_info()` → `nombre\nservicios separados por comas\ndescripciones`.
-- `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`.
+- `plugin_configure(opciones)` (opcional): recibe las opciones del `.conf`, y `sources`, la carpeta con las fuentes de pro-agent.
 - `plugin_schema()` (herramientas): su definición JSON (`name`, `description`, `parameters`).
 - `plugin_call(servicio, carga)`: la lógica, obligatoria. Atiende un servicio; los errores van en el `Result`.
 - `plugin_view(superficie, servicio, carga)` (opcional): la vista. Para `terminal` devuelve registros de
