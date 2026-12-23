@@ -18,8 +18,8 @@
 import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record } from "../common";
-import { answerConfirmation, askReason, cancelConfirmation, offer, pendingCall, phase, question, submit } from "./agent";
-import { perform } from "./actions";
+import { answerConfirmation, askReason, cancelConfirmation, offer, pendingCall, phase, question, submitSoon } from "./agent";
+import { performSoon } from "./actions";
 import { askInput, attached, dropLastAttachment, takeAttachments, Attachment } from "./attachments";
 import { cancelChoice, choiceTitle, choosing, moveChoice, options, Option, position, takeChoice } from "./choice";
 import { runCommand } from "./commands";
@@ -31,27 +31,23 @@ import { above, activity, draft, expanded, projectPath, scroll } from "./ui";
 /** Cambia cada vez que una parte atiende algo: puede haber cambiado por dentro (el cursor, por ejemplo). */
 export const touched = signal<number>(0);
 
-function apply(kind: string, value: string): boolean {
+function act(kind: string, value: string): void {
   const eol: number = value.indexOf("\n");
   const first: string = eol < 0 ? value : value.substring(0, eol);
-  if (kind == "draft") draft.set(value);
-  else if (kind == "submit") send(value);
-  else if (kind == "quiet") hideFor(value);
+  if (kind == "submit") send(value);
   else if (kind == "clipboard") askInput("input:clipboard", "");
   else if (kind == "detach") dropLastAttachment();
   else if (kind == "answer") answerConfirmation(value.substring(eol + 1), parseInt(first));
   else if (kind == "cancel") cancelConfirmation(parseInt(first));
-  else if (kind == "move") moveChoice(parseInt(value));
   else if (kind == "choose") choose(parseInt(first), value.substring(eol + 1));
-  else return false;
-  return true;
+  else performSoon(record(kind, value));
 }
 
 /** Lo que se envía desde la entrada: un mensaje, o una orden si empieza por "/". */
 export function send(text: string): void {
   scroll.set(0);
   if (text.startsWith("/")) runCommand(text.trim());
-  else submit(text, takeAttachments(text));
+  else submitSoon(text, takeAttachments(text));
 }
 
 // Puede haber cambiado la lista mientras se pulsaba.
@@ -73,7 +69,13 @@ export function tell(service: string, payload: string): void {
   // Lo escrito, antes que lo demás: al enviar ya tiene que estar vacío.
   if (kinds.includes("draft")) above.set(values.filter((value: string, i: number): boolean => kinds[i] == "above"));
   for (let i = 0; i < kinds.length; i++) {
-    if (kinds[i] != "above" && apply(kinds[i], values[i]) == false) perform(record(kinds[i], values[i]));
+    const kind: string = kinds[i];
+    const value: string = values[i];
+    if (kind == "draft") draft.set(value);
+    else if (kind == "quiet") hideFor(value);
+    else if (kind == "move") moveChoice(parseInt(value));
+    // En la vuelta siguiente (por qué, en commands.ts). Una respuesta dice a qué pregunta contesta: no puede valer para otra.
+    else if (kind != "above") setTimeout(() => { act(kind, value); }, 0);
   }
   touched.set(touched.peek() + 1);
 }

@@ -19,12 +19,14 @@ import { startWorker, stopWorker, workerNames } from "./workers";
 import { subagentProgram } from "./subagent";
 import { addEntry } from "./state";
 import { refreshSystem } from "./system";
-import { submit } from "./agent";
+import { submitSoon } from "./agent";
 import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
 import { refreshButtons } from "./buttons";
 import { misplaced } from "./layout";
 import { insertText, activity } from "./ui";
 
+// En la vuelta siguiente (por qué, en commands.ts).
+export function performSoon(records: string): void { setTimeout(() => { perform(records); }, 0); }
 export function perform(records: string): void {
   const parsed = parseTranscript(records);
   if (parsed.isOk() == false) return;
@@ -46,7 +48,7 @@ export function perform(records: string): void {
     else if (kind == "on" || kind == "off") turns.push(kind + "\n" + name);
     else if (kind == "status") activity.set(value);
     else if (kind == "insert") insertText(value);
-    else if (kind == "send") submit(value, []);
+    else if (kind == "send") submitSoon(value, []);
     else addEntry(kind == "error" ? "error" : "info", value);
   }
 }
@@ -85,7 +87,7 @@ export function ask(service: string, payload: string): boolean {
   const reply = callService(service, payload);
   if (reply.isOk() == false) { addEntry("error", reply.error()); return true; }
   if (reply.value().length == 0) return false;
-  perform(reply.value());
+  performSoon(reply.value());
   return true;
 }
 
@@ -96,7 +98,9 @@ export function bootPlugins(names: string[]): void {
 }
 
 // Se ha puesto, cambiado o quitado un plugin: lo que hay que rehacer, y contarlo.
-export function changed(result: Result<string, string>, what: string): void {
+export function changed(result: Result<string, string>, what: string): void { setTimeout(() => { afterChange(result, what); }, 0); }
+
+function afterChange(result: Result<string, string>, what: string): void {
   if (result.isOk() == false) { addEntry("error", result.error()); return; }
   syncPanels();
   refreshButtons();
