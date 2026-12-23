@@ -16,9 +16,10 @@ import { startWeb } from "../web/server";
 import { setWeb } from "./commands";
 import { setProject, useTerminal } from "./ui";
 import { resumeCallback } from "./plugin_commands";
-import { bootPlugins } from "./actions";
+import { bootPlugins, doTurns } from "./actions";
 import { syncPanels } from "./panels";
-import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels } from "./registry";
+import { refreshButtons } from "./buttons";
+import { loadConfig, runWorker, basePrompt, allowAll, toolNames, commandNames, startLines, selectModel, callService, hasService, loadInstalled, pluginModels, hasModel, pluginCatalog, switchPlugin } from "./registry";
 import { setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
@@ -53,12 +54,17 @@ let rules: string = "";
 let worker: string[] = [];
 let web: boolean = false;
 let port: number = 0;
+let listPlugins: boolean = false;
+let switched: string[] = [];
 const usage: string = `uso: pro-agent [opciones]
        pro-agent -p "petición" [opciones]     responde y sale; con "-" la lee de la entrada
 
   -c, --continue        sigue la última sesión de esta carpeta
   --model nombre        otro modelo: uno guardado (/models) o el nombre que le da el proveedor
   --models              enseña los guardados y sale
+  --plugins             enseña los plugins, puestos y quitados, y sale
+  --on nombre           vuelve a poner un plugin quitado, y sale
+  --off nombre          quita un plugin, y sale
   --allow regla         permite sin preguntar, p. ej. --allow 'bash(npm test:*)'
   --yes                 no pregunta nada
   --web                 en el navegador en vez de en el terminal (desde él, /web)
@@ -81,6 +87,8 @@ for (let i = 1; i < argumentCount(); i++) {
   else if (arg == "--worker" && i + 3 < argumentCount()) { worker = [argument(i + 1), argument(i + 2), argument(i + 3)]; i = i + 3; }   // interno: ver actions.ts
   else if (arg == "--model" && i + 1 < argumentCount()) { i++; models.push(argument(i)); }
   else if (arg == "--models") listModels = true;
+  else if (arg == "--plugins") listPlugins = true;
+  else if ((arg == "--on" || arg == "--off") && i + 1 < argumentCount()) { i++; switched = [arg, argument(i)]; }
   else if (arg == "--allow" && i + 1 < argumentCount()) { i++; rules = rules + "allow=" + argument(i) + "\n"; }
   else if (arg == "--config" && i + 1 < argumentCount()) { i++; configPath = argument(i); }
   else {
@@ -104,6 +112,17 @@ const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
 const broken: string = loadInstalled().join("\n");
 if (headless && broken.length > 0) printError("pro-agent: " + broken);
+// Aunque no quede ni la entrada, desde aquí se puede volver a poner cualquiera.
+if (switched.length > 0) {
+  const done = switchPlugin(switched[1], switched[0] == "--on");
+  if (done.isOk() == false) fail(done.error());
+  print(done.value() + (switched[0] == "--on" ? ": puesto" : ": quitado"));
+  exitProcess(0);
+}
+if (listPlugins) {
+  print(pluginCatalog().map((row: string): string => (row.startsWith("on\t") ? "[✓] " : "[ ] ") + row.split("\t").slice(1).join("  ")).join("\n"));
+  exitProcess(0);
+}
 if (listModels) {
   const list = callService("model:list", "");
   if (list.isOk() == false) fail(list.error());
@@ -124,6 +143,10 @@ for (let i = 0; i < models.length; i++) {
   const name: string = "" + models[i];
   const done = selectModel(name);
   if (done.isOk() == false) fail(done.error());
+}
+if (hasModel() == false) {
+  modelProblem = "ningún plugin ofrece un modelo en streaming (llm:request y llm:event)";
+  selectModel("base");
 }
 if (headless && modelProblem.length > 0) fail(modelProblem);
 if (yes) { allowAll(); setUnattended(); }
@@ -163,11 +186,13 @@ else {
   setTheme(ours);
   const all: string[] = [];
   syncPanels();
+  refreshButtons();
   bootPlugins(all);
   setInterval(() => {
     const proposal: string = takeProposal();
     if (proposal.length > 0) propose(proposal);
     resumeCallback();
+    doTurns();
   }, 50);
   if (web) {
     const url = startWeb(port);

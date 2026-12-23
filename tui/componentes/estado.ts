@@ -1,11 +1,14 @@
 // La línea de estado (qué está haciendo) y el pie.
-import { View, component, theme, Row, Spread, Spinner, Text, Empty, ProgressBar } from "easy-ui/ui";
+import { View, component, theme, Button, Row, Spread, Spinner, Text, Empty, ProgressBar } from "easy-ui/ui";
 import { phase, pendingCall, queue, retryNote, summarizing } from "../agent";
 import { scroll, activity } from "../ui";
 import { step, elapsed } from "../task";
 import { Step, clock } from "../task_format";
 import { useMainWidth } from "../subagents";
 import { truncate, visibleWidth } from "easy-ui/lib/ansi";
+import { PluginButton, buttons } from "../buttons";
+import { ask } from "../actions";
+import { choosing } from "../choice";
 import { Tokens, Suscripcion } from "./uso";
 
 function Actividad(): View {
@@ -50,5 +53,12 @@ export function Estado(): View {
 }
 
 export function Pie(): View {
-  return Spread({}, component("tokens", Tokens), component("suscripcion", Suscripcion));
+  return Spread({}, component("tokens", Tokens), Row({ gap: 2 }, component("suscripcion", Suscripcion), component("botones", Botones)));
+}
+
+// Los de los plugins. Se llega con el tabulador. Mientras hay que contestar a algo no están: el
+// foco es de la pregunta.
+function Botones(): View {
+  if (phase.get() == "confirm" || choosing()) return Empty();
+  return Row({ gap: 1 }, ...buttons.get().map((b: PluginButton): View => Button({ ghost: true, onPress: () => { ask(b.service, "press"); } }, Text(b.label))));
 }

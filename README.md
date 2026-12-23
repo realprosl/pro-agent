@@ -28,6 +28,7 @@ cd ~/mi-proyecto && /ruta/a/pro-agent/build/pro-agent      # --continue recupera
 | `ctrl+b` | enseña u oculta la barra de la derecha |
 | `ctrl+v` | pega una imagen (o texto) del portapapeles |
 | `/` y `@` | enseñan lo que se puede poner: órdenes, modelos detrás de `/model`, skills detrás de `/skill` y ficheros detrás de `@`. `↑`/`↓` mueven la marca, `tab` la escribe, `enter` la elige y `esc` cierra la lista (en el navegador también se pulsa, y no hay `tab`) |
+| `ctrl+p` | poner y quitar plugins |
 | `ctrl+x` | quita el último adjunto |
 | `ctrl+r`, o play/pausa en los cascos | dictar (ver [Voz](#voz)) |
 | `ctrl+c` | salir |
@@ -56,7 +57,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (un componente por parte de la pantalla), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `skills/` y `permissions/` son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -321,6 +322,22 @@ function Hola(): View { return Column({}, Text("Hola"), Text(`mido ${panelWidth.
 
 Un `etsc` con `--shared`, `@dlexport`, `estatic:dynlib` y, para WhatsApp, `estatic:crypto` y `estatic:websocket`, `g++` y `curl`. Pruebas: `./test.sh`
 (además necesita `python3` y `node` 22).
+
+## Poner y quitar plugins
+
+Al pie hay un botón, `plugins` (con el tabulador y `enter`, o `ctrl+p`; en el navegador, un clic), que abre una ventana con
+todos: `↑`/`↓` mueven y `espacio` pone o quita. Se nota al momento y se recuerda (`~/.pro-agent/plugins.off`).
+
+Quitar un plugin quita lo que hace **y** lo que enseña; el núcleo no pone nada en su lugar. Sin `complete` no sale nada al
+escribir `/`, y sin un plugin de modelo pone «sin modelo» y no hay con quién hablar. Con `permissions` quitado se pierden sus
+reglas, pero se sigue preguntando antes de escribir o ejecutar.
+
+La ventana es también un plugin, `manager` (`plugins/manager.ts`). Si la quitas, o te quedas sin algo que necesitas:
+
+```
+/plugin on nombre            /plugin off nombre
+pro-agent --plugins          pro-agent --on nombre          pro-agent --off nombre
+```
 
 ## Instalar un plugin
 

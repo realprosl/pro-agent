@@ -41,7 +41,15 @@ body{padding:0}
 .sugerencia b{min-width:8.5rem;font-weight:400}
 .sugerencia.elegida b{color:var(--ui-primary);font-weight:700}
 .sugerencia span{color:var(--ui-muted)}
+:focus-visible:has(.ventana){outline:none}
+.piezas{max-height:65dvh;overflow:auto}
+.piezas>*,.piezas .ui-pressable>*{width:100%}
+.piezas small{color:var(--ui-muted);padding:.4rem .5rem;display:block}
+.plugin{display:flex;gap:.8rem;align-items:center;padding:.35rem .5rem;border-radius:.4rem;cursor:pointer}
+.plugin:hover{background:var(--ui-selection)}
+.plugin b{min-width:8.5rem;font-weight:400}
+.plugin span{color:var(--ui-muted)}
 .barra{border-left:1px solid var(--ui-selection);padding:1rem;gap:.8rem;overflow:auto;width:21rem!important;height:100%}
 @media(max-width:60rem){.barra{display:none}}
-@media(max-width:40rem){.principal{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}
+@media(max-width:40rem){.plugin b{min-width:6.5rem}.plugin span{font-size:.85em}.principal{padding:0 .6rem .5rem}.cabecera{padding:.5rem .8rem}}
 `;

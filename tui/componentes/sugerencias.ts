@@ -1,12 +1,9 @@
 // Lo que se puede poner según lo que se escribe, encima de la entrada.
-import { View, component, signal, useEffect, useFocus, useScreenSize, Key, FILL, Column, Empty, Lines, Pressable } from "easy-ui/ui";
-import { rawElement } from "easy-ui/lib/html/element";
-import { fitWidth } from "easy-ui/lib/ansi";
-import { parseInt } from "estatic:number";
-import { Transcript, parseTranscript, record } from "../../common";
+import { View, component, signal, useEffect, useFocus, useScreenSize, Key, FILL, Column, Empty } from "easy-ui/ui";
+import { Transcript, record } from "../../common";
+import { Html, Piezas, Pintado, readPieces } from "./piezas";
 import { completionView } from "../registry";
 import { useMainWidth } from "../subagents";
-import { cleanBuffer } from "../wrap";
 import { Suggestion, acceptAt, complete, markedAt, suggestions } from "../completion";
 import { draft } from "../ui";
 import { clase, enWeb } from "../estilos";
@@ -30,26 +27,11 @@ export function Sugerencias(send: (text: string) => void): View {
     if (text.length > 0) send(text);
   };
   const payload: string = `width=${width}\nheight=${room}\nmarked=${marked}\n\n` + all.map((s: Suggestion): string => record("item", s.label + "\n" + s.detail)).join("");
-  const html: Transcript = enWeb() ? read(completionView("html", payload)) : new Transcript();
-  if (html.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...pieces(html, press, (text: string): View => rawElement("div", "", "", once, text)));
-  const lines: Transcript = read(completionView("terminal", payload));
-  if (lines.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...pieces(lines, press, (text: string): View => Lines(cleanBuffer(text).split("\n").map((one: string): string => fitWidth(one, width)))).slice(0, room));
+  const html: Transcript = enWeb() ? readPieces(completionView("html", payload)) : new Transcript();
+  if (html.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...Piezas(html, press, Html));
+  const lines: Transcript = readPieces(completionView("terminal", payload));
+  if (lines.roles.length > 0) return Column({ width: FILL, style: clase("sugerencias") }, ...Piezas(lines, press, (text: string): View => Pintado(text, width)).slice(0, room));
   return Empty();
-}
-
-function read(reply: string): Transcript {
-  const parsed = parseTranscript(reply);
-  return parsed.isOk() ? parsed.value() : new Transcript();
-}
-
-function pieces(reply: Transcript, press: (at: number) => void, show: (text: string) => View): View[] {
-  return reply.roles.map((role: string, i: number): View => {
-    const content: string = reply.contents[i];
-    if (role != "item") return show(content);
-    const eol: number = content.indexOf("\n");
-    const at: number = parseInt(content.substring(0, eol));
-    return Pressable((): void => press(at), show(content.substring(eol + 1)));
-  });
 }
 
 // easy-ui reserva el tabulador para pasar el foco al control siguiente. Este es ese control
