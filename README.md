@@ -6,6 +6,8 @@ cargan con la biblioteca estándar `estatic:dynlib`. La interfaz usa
 [easy-ui](https://github.com/realprosl/easy-ui), y se ve en el terminal o en el navegador. El núcleo (`tui/`, `host.ts`) carga los plugins,
 lleva el bucle *modelo → herramienta → modelo*, las sesiones y los procesos (`curl` y `bash`).
 
+<p align="center"><img src="docs/img/demo.gif" width="820" alt="pro-agent en el terminal: ejecuta las pruebas, encuentra el fallo, pide permiso para corregirlo y comprueba que pasan"></p>
+
 ## Uso
 
 ```bash
@@ -99,6 +101,8 @@ Desde el terminal, `/web` abre la misma sesión en el navegador y el terminal si
 funcionando: lo que pasa en uno se ve en el otro. Lo dibujan los mismos plugins;
 la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
 
+<p align="center"><img src="docs/img/web.png" width="820" alt="La misma sesión en el navegador, con botones para contestar al permiso"></p>
+
 - Los permisos se contestan con botones o con las mismas teclas. Cada respuesta va con su
   pregunta: un clic tardío no puede aprobar la siguiente.
 - Escucha solo en este equipo (puerto 4747 o el siguiente libre) y la dirección lleva una clave.
@@ -124,6 +128,8 @@ option panel_git off        # no sale
 ## Modelos
 
 Para elegir uno de la lista de un proveedor: `/model`, `más…`, el proveedor y el modelo. Se guarda solo y se empieza a usar.
+
+<p align="center"><img src="docs/img/modelos.png" width="820" alt="La lista de /model, con los modelos guardados de varios proveedores"></p>
 
 ```
 /models from                 los proveedores, primero los que tienen la clave puesta
@@ -163,6 +169,8 @@ El plugin `models` guarda varios modelos, cada uno con su proveedor, para cambia
 - Los agentes encargados usan el mismo modelo que tú. Todo está en `~/.pro-agent/models`, un modelo por línea.
 
 ## Permisos
+
+<p align="center"><img src="docs/img/permiso.png" width="820" alt="Antes de cambiar un fichero enseña el cambio y pregunta: sí, no, o siempre"></p>
 
 `read`, `grep`, `glob`, `skill` y `agent` solo leen y no preguntan. Lo demás depende del modo, que se elige con `option permission_mode` en el
 `.conf` o, para un proyecto, con `/permissions auto` y `/permissions ask`:
@@ -309,6 +317,8 @@ vuelve la conclusión. Puede leer y buscar, no cambiar nada.
 
 ### Barra de agentes
 
+<p align="center"><img src="docs/img/agentes.png" width="820" alt="Dos agentes encargados en la barra de la derecha: uno terminado y otro trabajando"></p>
+
 Al encargar algo aparece una barra a la derecha con un componente por agente, uno debajo de otro, que cuenta en vivo lo
 que hace (`plugins/agents.ts`). El que trabaja ocupa el sitio libre y los terminados se encogen; si no
 caben, se quitan los más antiguos. `ctrl+b` la oculta, y `/clear` y `/new` la vacían. Con menos de 80 columnas no hay barra
@@ -369,6 +379,8 @@ voice gemini gemini-3.8-flash      # con otro modelo de ese servicio
 | `groq` | `GROQ_API_KEY` | `whisper-large-v3-turbo` |
 | `mistral` | `MISTRAL_API_KEY` | `voxtral-mini-latest` |
 | `openrouter` | `OPENROUTER_API_KEY` | `openai/whisper-large-v3` |
+
+<p align="center"><img src="docs/img/voz.png" width="820" alt="La lista de servicios detrás de /voice use: cuál está en uso y qué clave falta"></p>
 
 - Con un servicio, **el audio se le envía** y se paga aparte. La clave es la variable exportada o la guardada con `/models key gemini`.
 - **Si falla** (sin clave, sin saldo, sin red…), lo dice y transcribe Whisper la misma grabación: no hay que repetir.
@@ -513,6 +525,8 @@ navegador va siempre arriba, y las ventanas, encima de todo.
 
 Con `ctrl+p`, o la orden `/plugins` (en un móvil no hay teclas), se abre una ventana con todos: `↑`/`↓` mueven y `espacio` pone o
 quita; en el navegador, un clic. Se nota al momento y se recuerda (`~/.pro-agent/plugins.off`).
+
+<p align="center"><img src="docs/img/plugins.png" width="820" alt="La ventana de ctrl+p, con todos los plugins y lo que hace cada uno"></p>
 
 Quitar un plugin quita lo que hace **y** lo que enseña; el núcleo no pone nada en su lugar. Sin `complete` no sale nada al
 escribir `/`, y sin un plugin de modelo pone «sin modelo» y no hay con quién hablar. Con `permissions` quitado se pierden sus
@@ -689,3 +703,9 @@ con `@dlexport`:
   confianza. Por eso nunca se carga un `.conf` de la carpeta de trabajo por su cuenta.
 - Los plugins de [seguridad](#seguridad) protegen de lo que haga el modelo, no de otro plugin: van en el mismo proceso, y uno malicioso se los salta.
 - `/plugin load` y `/plugin install` solo los escribe la persona; el modelo puede proponer uno, pero no cargarlo. Solo Linux y macOS (probado en Linux).
+
+## Las imágenes de esta página
+
+Son de pro-agent de verdad; solo es un guion lo que responde el modelo (`docs/capturas/modelo.py`). Si cambia la pantalla,
+`docs/capturas/generar.py` las rehace todas en un minuto, o solo las que se le digan (`generar.py voz modelos`). Necesita tmux, ffmpeg y
+playwright.
