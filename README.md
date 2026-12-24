@@ -392,6 +392,28 @@ Al pie, en una fila, está lo que pone el plugin `usage` (`plugins/usage.ts`):
 - **Suscripción**: cuánto llevas usado de cada ventana (`5h`, `7d`…) y cuánto falta para que se renueve. Solo sale si el
   proveedor lo manda en sus cabeceras (`x-codex-*`, `anthropic-ratelimit-unified-*`) y hace falta curl 7.84.
 
+## Historial
+
+El plugin `history` guarda en una base de datos SQLite todas las sesiones, de todos los proyectos y de todos los pro-agent
+que tengas abiertos en ese equipo: lo que escribes, lo que contesta, las órdenes y su salida, y los tokens.
+
+```
+/history                 las sesiones de este proyecto
+/history all             las de todos
+/history <palabras>      busca en todas, sin mirar tildes ni mayúsculas; cada palabra vale por su principio
+/history usage           lo gastado en los últimos 30 días, por proyecto
+```
+
+- Al elegir una se puede **seguir** (la de ahora queda guardada), **ver** o **borrar**. Seguirla, solo desde su proyecto.
+- Al ponerlo por primera vez mete las sesiones que ya había, y al arrancar las que falten.
+- Está en `~/.pro-agent/history.db`, solo para ti y con las claves tapadas. El razonamiento y lo que llevan dentro los
+  adjuntos no se guardan. Los ficheros de `~/.pro-agent/sessions/` siguen siendo los que se recuperan: sin el plugin,
+  `--continue` funciona igual. Borrar una sesión la quita de los dos sitios.
+- Con `--no-session` no se apunta nada, ni lo que hacen por dentro los agentes encargados.
+
+`history/` es su lógica: `store.ts` (las tablas y lo que se apunta) e `import.ts` (las que faltan). SQLite va dentro del plugin
+([estatic-lib-sqlite](https://github.com/realprosl/estatic-lib-sqlite)).
+
 ## Imágenes y archivos
 
 Lo hace el plugin `attach`:

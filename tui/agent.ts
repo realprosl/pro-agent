@@ -4,7 +4,7 @@ import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record, cleanUtf8 } from "../common";
 import process from "estatic:process";
-import { Entry, entries, addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen } from "./state";
+import { Entry, entries, addEntry, appendToLast, dropLast, pushRecord, transcript, transcriptUntil, historyBytes, historyLength, splitPoint, replaceHistory, newSession, clearScreen, resumeFile, resumedUsage } from "./state";
 import { callService, toolDefinitions, needsConfirmation, stepLimit, hiddenVariables, modelPath, hasService, contextLimit, compactAt } from "./registry";
 import { runProcess, cancelProcess, watchErrors } from "./proc";
 import { beginTask, endTask, readStep } from "./task";
@@ -14,7 +14,7 @@ import { report } from "./progress";
 import { beginOutput, addOutput, endOutput, shorten, setReview } from "./output";
 import { subagentArgs, workerVariable, beginSubagent, readSubagent, endSubagent } from "./subagent";
 import { closeSubagent, clearSubagents } from "./subagents";
-import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage } from "./usage";
+import { spent, beginRequest, endRequest, noteUsage, noteQuota, emptyContext, resetUsage, restoreUsage } from "./usage";
 import { Attachment, Message, attached } from "./attachments";
 
 export interface PendingCall { tool: string; args: string; }
@@ -683,6 +683,15 @@ export function compact(text: string): void {
   setCompacting(true);
   addEntry("info", "compactando…");
   sendRequest();
+}
+
+/** Deja la conversación y sigue otra guardada de este proyecto. */
+export function resume(path: string): void {
+  if (phase.peek() != "idle") return;
+  reset();
+  if (resumeFile(systemPrompt, path) == false) { addEntry("error", "no se puede recuperar " + path); return; }
+  restoreUsage(resumedUsage());
+  addEntry("info", "sesión recuperada");
 }
 
 export function reset(): void {

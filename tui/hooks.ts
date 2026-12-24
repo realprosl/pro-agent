@@ -11,6 +11,7 @@
 //                    replace la cambia (para meterla en una jaula) y deny la impide. No se vuelve a preguntar
 //   output.file      registros tool y path: la salida larga que se ha guardado en un fichero, para que la limpie
 //   tool.done        registros tool, args, how y result: ya ha acabado, tal como lo ve el modelo. No puede cambiar nada
+//   session.record   registros session (el fichero), role y content: se acaba de guardar en la sesión. No puede cambiar nada
 //   session.compact  las instrucciones para resumir; deny impide compactar
 //
 // `how` dice por qué se ha ejecutado: approved (lo acaba de aceptar la persona), allow (una regla, o no hacía falta
@@ -122,4 +123,11 @@ export function checkCompact(instructions: string): Result<string, string> {
     if (called.value().startsWith("replace\n")) current = rest(called.value());
   }
   return ok(current);
+}
+
+export function tellSaved(path: string, role: string, content: string): void {
+  for (const handle of hookPlugins("session.record")) {
+    const called = callPluginHandle(handle, "hook:session.record", record("session", path) + record("role", role) + record("content", content));
+    if (called.isOk() == false) addEntry("error", called.error());
+  }
 }
