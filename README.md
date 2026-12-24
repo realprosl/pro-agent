@@ -28,8 +28,8 @@ curl -fsSL https://raw.githubusercontent.com/realprosl/pro-agent/main/descargar.
 ./pro-agent/build/pro-agent
 ```
 
-- Tarda unos 6 minutos (unos 5 más si hay versión nueva de `etsc`); si ese commit ya estaba compilado, se descarga sin esperar. Para **actualizar**, `./descargar.sh` dentro de la carpeta. Pone el `tui.conf`
-  nuevo, que trae la lista de plugins, y deja el tuyo en `tui.conf.antes` si lo habías cambiado.
+- Tarda unos 6 minutos (unos 5 más si hay versión nueva de `etsc`); si ese commit ya estaba compilado, se descarga sin esperar. Para **actualizar**, `./descargar.sh` dentro de la carpeta. Conserva
+  lo que hayas cambiado en `tui.conf`; si choca con lo nuevo, manda lo nuevo y lo tuyo queda en `tui.conf.antes`.
 - Para pedirlo, git tiene que poder escribir en el repositorio (https o ssh). Si no puede, dice qué botón pulsar en la web y espera.
 - `--publicado` descarga lo último que haya, sin compilar. Es lo mismo que
   `git clone --depth 1 -b linux-x64 https://github.com/realprosl/pro-agent`.

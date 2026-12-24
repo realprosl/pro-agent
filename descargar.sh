@@ -94,12 +94,21 @@ main() {
     git clone --quiet --depth 1 --single-branch --branch "$ready" "$repo" "$folder" || fail "no hay nada compilado de $branch"
   else
     git -C "$folder" fetch --quiet --depth 1 "$repo" "refs/heads/$ready" || fail "no hay nada compilado de $branch"
-    # tui.conf trae la lista de plugins de cada versión: manda el nuevo, y lo que hubieras cambiado queda al lado.
-    if ! git -C "$folder" diff --quiet HEAD -- tui.conf; then
-      cp "$folder/tui.conf" "$folder/tui.conf.antes"
-      say "Habías cambiado tui.conf: lo tuyo está en $folder/tui.conf.antes"
-    fi
+    # tui.conf trae la lista de plugins de cada versión: tus cambios se ponen sobre el nuevo. Si chocan, manda
+    # el nuevo y el tuyo queda al lado.
+    git -C "$folder" show HEAD:tui.conf > "$tmp/base"
+    git -C "$folder" show FETCH_HEAD:tui.conf > "$tmp/nuevo"
+    if [ -f "$folder/tui.conf" ]; then cp "$folder/tui.conf" "$tmp/tuyo"; else cp "$tmp/base" "$tmp/tuyo"; fi
     git -C "$folder" reset --quiet --hard FETCH_HEAD
+    if ! cmp -s "$tmp/base" "$tmp/tuyo"; then
+      if git merge-file -p "$tmp/tuyo" "$tmp/base" "$tmp/nuevo" > "$tmp/junto"; then
+        cat "$tmp/junto" > "$folder/tui.conf"
+        say "Tus cambios en tui.conf siguen puestos"
+      else
+        cp "$tmp/tuyo" "$folder/tui.conf.antes"
+        say "Tus cambios en tui.conf chocan con los nuevos: lo tuyo está en $folder/tui.conf.antes"
+      fi
+    fi
   fi
   folder="$(cd "$folder" && pwd)"
   say "Listo ($(sed -n 's/^fuente \(.\{7\}\).*/\1/p' "$folder/PAQUETE")): $folder/build/pro-agent"
