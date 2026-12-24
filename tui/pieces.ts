@@ -15,6 +15,7 @@
 //   move            mueve la marca de la lista             choose   "<cuál>\n<su nombre>"
 //
 // y los de actions.ts.
+import { later } from "./later";
 import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
 import { parseTranscript, record } from "../common";
@@ -75,7 +76,7 @@ export function tell(service: string, payload: string): void {
     else if (kind == "quiet") hideFor(value);
     else if (kind == "move") moveChoice(parseInt(value));
     // En la vuelta siguiente (por qué, en commands.ts). Una respuesta dice a qué pregunta contesta: no puede valer para otra.
-    else if (kind != "above") setTimeout(() => { act(kind, value); }, 0);
+    else if (kind != "above") later(() => { act(kind, value); });
   }
   touched.set(touched.peek() + 1);
 }

@@ -15,7 +15,7 @@ import { readFileSync, existsSync } from "estatic:fs";
 import { dirname } from "estatic:path";
 import terminal from "estatic:terminal";
 import { App } from "./app";
-import { startServer, startWeb } from "../web/server";
+import { startBehind, startServer, startWeb } from "../web/server";
 import { hostProblem, serverKey } from "../web/access";
 import { closeOrphans, fact } from "./pieces";
 import { startLines as readLines, tickLines } from "./line_mode";
@@ -37,7 +37,8 @@ import { runHeadless } from "./headless";
 import { openSessions, sessionPath, stopSaving, newSession, resumeSession, resumedUsage, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
 import { restoreUsage, tickMinute } from "./usage";
-import { checkDeadline, shareGroup } from "./proc";
+import { cancelProcess, checkDeadline, shareGroup } from "./proc";
+import { stopWorkers } from "./workers";
 import { tickTask } from "./task";
 
 function fail(message: string): void {
@@ -64,6 +65,7 @@ let worker: string[] = [];
 let web: boolean = false;
 let port: number = 0;
 let serving: boolean = false;
+let hub: boolean = false;
 let host: string = "127.0.0.1";
 let domain: string = "";
 let remote: string = "";
@@ -102,6 +104,7 @@ for (let i = 1; i < argumentCount(); i++) {
   else if (arg == "--json") asJson = true;
   else if (arg == "--web") web = true;
   else if (arg == "--serve") { web = true; serving = true; }
+  else if (arg == "--hub") { web = true; serving = true; hub = true; }   // interno: lo lanza pro-agent-server
   else if (arg == "--host" && i + 1 < argumentCount()) { i++; host = argument(i); }
   else if (arg == "--domain" && i + 1 < argumentCount()) { i++; domain = argument(i); }
   else if (arg == "--connect" && i + 1 < argumentCount()) { i++; remote = argument(i); }
@@ -234,6 +237,27 @@ if (headless == false && lines == false) {
   if (unseen.length > 0) addEntry("info", `no se ${unseen.length == 1 ? "ve" : "ven"} ${unseen.join(", ")}: no ${unseen.length == 1 ? "está" : "están"} en la matriz de la configuración (row)`);
 }
 
+// Detrás de pro-agent-server (server/children.ts): la clave llega por la entrada, y cuando se cierra se acaba.
+let keyLine: string = "";
+let toldState: string = "";
+function tell(text: string): void { terminal.write(text + "\n"); terminal.flush(); }
+function serveBehind(): void {
+  process.stdin.on("data", (chunk: string) => {
+    if (keyLine.endsWith("\n")) return;
+    keyLine = keyLine + chunk;
+    if (keyLine.endsWith("\n") == false) return;
+    const at = startBehind(keyLine.trim());
+    if (at.isOk() == false) { fail(at.error()); return; }
+    tell("ready " + numberToString(at.value()));
+    setInterval(() => {
+      if (phase.peek() == toldState) return;
+      toldState = phase.peek();
+      tell("state " + toldState);
+    }, 100);
+  });
+  process.stdin.on("end", () => { cancelProcess(); stopWorkers(); setTimeout(() => { exitProcess(0); }, 100); });
+}
+
 setInterval(() => { checkDeadline(); tickTask(); }, 200);
 tickMinute();
 setInterval(() => { tickMinute(); }, 10000);
@@ -256,7 +280,8 @@ else {
     // Se ha quitado lo último que se veía, o se ha vuelto a poner.
     if (web == false && phase.peek() == "idle" && lines == hasScreen() && webOpen == false && (lines == false || terminal.isTTY())) restart(program, sessionPath().length > 0, chosenModels());
   }, 50);
-  if (serving) {
+  if (hub) { setServing(); serveBehind(); }
+  else if (serving) {
     setServing();
     const key: string = serverKey(false);
     if (key.length == 0) fail("no se puede guardar la clave en ~/.pro-agent/keys");

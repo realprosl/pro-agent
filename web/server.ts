@@ -26,6 +26,17 @@ export function startWeb(port: number): Result<string, string> {
   return err<string>(problem);
 }
 
+/** Uno de los de pro-agent-server: detrás de él, en el primer puerto libre. Devuelve cuál. */
+export function startBehind(key: string): Result<number, string> {
+  let problem: string = "";
+  for (let port = firstPort + 100; port < firstPort + 400; port++) {
+    const url = serve(Pagina, { port: port, token: key, login: true, terminal: Remota, title: `pro-agent · ${projectPath()}`, css: estilo });
+    if (url.isOk()) return ok(port);
+    problem = url.error();
+  }
+  return err<number>(problem);
+}
+
 /** El servidor. `domain` es el nombre con el que se llega desde fuera, si hay delante un proxy. */
 export function startServer(host: string, port: number, domain: string, key: string): Result<string, string> {
   const at: number = port > 0 ? port : firstPort;

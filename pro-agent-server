@@ -1,3 +1,0 @@
-#!/bin/sh
-# pro-agent sin pantalla, para usarlo desde otros equipos (README, «En un servidor»).
-exec "$(dirname "$(readlink -f "$0")")/build/pro-agent" --serve "$@"

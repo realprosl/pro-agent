@@ -3,7 +3,7 @@
 import { activeRoot } from "easy-ui/lib/core/component";
 import { spawnSync } from "estatic:child_process";
 import { parseInt } from "estatic:number";
-import { exit } from "easy-ui/ui";
+import { exit, go } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
 import { addEntry, clearScreen } from "./state";
 import { clearSubagents } from "./subagents";
@@ -161,6 +161,7 @@ export function runOrders(records: string): void {
   for (let i = 0; i < kinds.length; i++) {
     const kind: string = kinds[i];
     if (kind == "quit") { if (serving && activeRoot().id == 0) addEntry("info", "el servidor no se apaga desde un plugin"); else exit(); }
+    else if (kind == "go") go(values[i]);
     else if (kind == "web") web();
     else if (kind == "model") model(values[i]);
     else if (kind == "new") reset();
