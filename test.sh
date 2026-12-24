@@ -41,6 +41,7 @@ deps="$here/.build/deps/whatsapp@main"
 etsc build "$deps/tests/signal_peer.ts" --binary "$work/signal_peer" --no-progress >/dev/null
 PLUGINS="$work" python3 -I "$here/tests/seguridad_test.py" || failures=$((failures + 1))
 etsc build tests/unit_seguridad.ts --binary "$work/unit_seguridad" --no-progress >/dev/null && "$work/unit_seguridad" || failures=$((failures + 1))
+python3 -I "$here/tests/crear_test.py" || failures=$((failures + 1))
 WORLD="$deps/tests/world.mjs" BUILD="$work" node --test tests/whatsapp.test.mjs || failures=$((failures + 1))
 HOLA="$work" python3 -I "$here/tests/tui_test.py" || failures=$((failures + 1))
 

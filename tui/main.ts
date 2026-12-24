@@ -10,6 +10,7 @@ import { argument, argumentCount, exitProcess } from "estatic:process";
 import process from "estatic:process";
 import { spawnSync } from "estatic:child_process";
 import { readFileSync, existsSync } from "estatic:fs";
+import { dirname } from "estatic:path";
 import terminal from "estatic:terminal";
 import { App } from "./app";
 import { startWeb } from "../web/server";
@@ -112,8 +113,10 @@ if (worker.length > 0) {
   if (done.isOk() == false) fail(done.error());
   exitProcess(0);
 }
-// Los plugins saben si hay alguien delante.
+// Los plugins saben si hay alguien delante y dónde están las fuentes de pro-agent (build/ va dentro).
 if (headless) rules = rules + "headless=1\n";
+const program: string = shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0));
+rules = rules + "sources=" + dirname(dirname(program)) + "\n";
 const loaded = loadConfig(absolute, rules);
 if (loaded.isOk() == false) fail(loaded.error());
 const broken: string = loadInstalled().join("\n");
@@ -160,7 +163,6 @@ if (yes) { allowAll(); setUnattended(); }
 function hasScreen(): boolean { return hasService("view:message") || hasService("view:input"); }
 const lines: boolean = headless == false && web == false && hasScreen() == false;
 if (headless == false && web == false && lines == false && terminal.isTTY() == false) fail("necesita un terminal interactivo (o --web, o -p \"petición\")");
-const program: string = shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0));
 setSelf(program, absolute);
 cleanOutputs();
 
