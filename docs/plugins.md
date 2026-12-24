@@ -17,7 +17,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 
 | Servicio | Cuándo se llama | Responde |
 |---|---|---|
-| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>`, `choose\n<título>\n<registros>` (una lista para elegir: registros `option` con `<nombre>\n<la orden entera>\n<detalle>`), `attach\n<registros>` (los de `input:`, abajo: se adjunta a lo que se escribe), `callback\n<puerto>\n<ruta>\n<texto>` (espera a que el navegador vuelva a esa ruta de `127.0.0.1`; vuelve a llamar con el registro `callback`) o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit`, `resume` con el fichero de una sesión de este proyecto, `go` con una ruta del servidor o los de abajo) |
+| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>`, `choose\n<título>\n<registros>` (una lista para elegir: registros `option` con `<nombre>\n<la orden entera>\n<detalle>`), `attach\n<registros>` (los de `input:`, abajo: se adjunta a lo que se escribe), `callback\n<puerto>\n<ruta>\n<texto>` (espera a que el navegador vuelva a esa ruta de `127.0.0.1`, o a que se pegue esa dirección; si la primera línea del texto es una dirección `https://`, se abre en el navegador de quien lo pide; vuelve a llamar con el registro `callback`) o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit`, `resume` con el fichero de una sesión de este proyecto, `go` con una ruta del servidor o los de abajo) |
 | `tool:<nombre>` | el modelo usa la herramienta; la carga son sus argumentos en JSON (`field(carga, "x")`) | `done\n<resultado>` o `exec\n<segundos>\n<orden>` |
 | `panel:right:<nombre>` | pintar un panel en la barra derecha (`panel:bottom:` lo pone encima de la entrada) | `paintPanel(título, Componente, carga)` |
 | `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
@@ -34,8 +34,9 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 | `start:<nombre>` | al arrancar | una línea para la pantalla de inicio |
 | `secrets:<nombre>` | antes de cada orden de shell del agente | las variables de entorno que no debe ver, separadas por comas |
 | `input:paste`, `input:clipboard`, `input:message` | lo pegado, `ctrl+v` y el texto al enviarlo | registros `image` (`<nombre>\n<mime>\n<ruta>`), `file` (`<nombre>\n<texto>`), `text` (va a la entrada) o `error` |
+| `input:audio` | el botón del micrófono (registro `press`) y lo que graba la pantalla de otro equipo: `event` con `<listening, level, done o error>\n<texto>\n<WAV, que hay que borrar>`. `remote` dice si la pantalla puede grabar | registros; `listen` con `start`, `stop` o `cancel` le pide que grabe |
 | `worker:<nombre>` | un registro `start` con `<nombre>\n<carga>`: se ejecuta en otro proceso, así que puede tardar | lo que escriba con `print` llega a `event:<nombre>` |
-| `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g` | registros |
+| `key:<tecla>` | se pulsa esa tecla, p. ej. `key:ctrl+g`; la carga lleva `remote` si es desde otro equipo | registros |
 
 Si la orden de un `exec` de `command:` tarda, puede decir cómo va escribiendo líneas en el descriptor 3: `<porcentaje> <qué hace>`,
 o `- <qué hace>` si no se sabe cuánto falta. Se ven, con el tiempo que lleva, mientras se ejecuta, y no salen en `result`:

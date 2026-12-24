@@ -11,8 +11,10 @@ let turn: number = 0;
 let until: number = 0;
 let arrived: string = "";
 
+let expected: string = "";      // "127.0.0.1:<puerto><ruta>?"
+
 /** Deja de escuchar. */
-export function stopCallback(): void { turn = turn + 1; }
+export function stopCallback(): void { turn = turn + 1; expected = ""; }
 
 // Atiende una conexión: lo que trae la dirección, o "" si no es la que se espera (el navegador
 // también pide el icono, y abre conexiones que no usa).
@@ -51,6 +53,19 @@ export function takeCallback(): string {
   return query;
 }
 
+/** Si `text` es la dirección que se espera, pegada a mano porque el navegador está en otro equipo, la da por
+ *  llegada. */
+export function pastedCallback(text: string): boolean {
+  if (expected.length == 0 || Date.now() >= until) return false;
+  const address: string = text.trim();
+  for (const start of ["http://127.0.0.1", "http://localhost", "127.0.0.1", "localhost"]) {
+    if (address.startsWith(start + expected) == false || address.includes(" ") || address.includes("\n")) continue;
+    arrived = address.substring(start.length + expected.length).split("#")[0];
+    return true;
+  }
+  return false;
+}
+
 /** Espera GET <path>?… en 127.0.0.1:<port>, cinco minutos como mucho. Se recoge con takeCallback. */
 export function awaitCallback(port: number, path: string): Result<boolean, string> {
   stopCallback();
@@ -58,6 +73,7 @@ export function awaitCallback(port: number, path: string): Result<boolean, strin
   if (server.isOk() == false) return err<boolean>(`el puerto ${port} está ocupado`);
   arrived = "";
   until = Date.now() + patience;
+  expected = ":" + numberToString(port) + path + "?";
   spawn(wait(server.value(), path, turn));
   return ok(true);
 }

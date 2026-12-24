@@ -3,7 +3,7 @@
 //
 //   draft / above   lo escrito, y las líneas ya escritas de un mensaje de varias
 //   submit          un mensaje o una orden      quiet      texto para el que no se ofrece nada
-//   clipboard       pega del portapapeles       detach     quita el último adjunto
+//   clipboard       pega del portapapeles       detach     quita el último adjunto      dictate   el micrófono
 //
 // En el navegador el campo es del núcleo (registro field), que necesita uno de verdad.
 import { View, component, keepAlive, signal, theme, useKey, visibleWidth, render, flush, sendInput, FILL, Box, Column, Row, Text, TextInput } from "easy-ui/tui";
@@ -73,7 +73,8 @@ function sync(data: constRef<Payload>, payload: string): void {
   const data: Payload = new Payload(payload);
   sync(data, payload);
   asked = "";
-  if (data.has("send")) send(data.text("send"));
+  if (data.text("press") == "dictate") asked = record("dictate", "");
+  else if (data.has("send")) send(data.text("send"));
   else if (data.has("key")) shortcut(data.text("key"));
   else if (data.has("raw")) { mountInput(); sendInput(data.text("raw")); }
   return ok(record("draft", draft.peek()) + above.peek().map((line: string): string => record("above", line)).join("") + asked);
@@ -134,7 +135,7 @@ function html(payload: string): string {
   return record("keys", "up down alt+enter ctrl+v ctrl+x")
     + record("line", files.length == 0 ? "" : drawHtml(() => Adjuntos(files)))
     + record("line", lines.length == 0 ? "" : drawHtml(() => Anteriores(lines)))
-    + box("entrada", data.text("model"), data.text("folder"), row(draw("html", () => Icono(icon)) + record("field", hint) + record("files", "📎")));
+    + box("entrada", data.text("model"), data.text("folder"), row(draw("html", () => Icono(icon)) + record("field", hint) + (data.has("dictation") ? record("icon", "dictate\n🎤") : "") + record("files", "📎")));
 }
 
 @dlexport("plugin_view") function view(surface: string, service: string, payload: string): Result<string> {

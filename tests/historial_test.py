@@ -3,6 +3,7 @@ import fcntl, json, os, pty, re, select, shutil, signal, sqlite3, struct, subpro
 
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 home, shop, blog = (os.path.realpath(tempfile.mkdtemp()) for _ in range(3))
+os.mkdir(shop + "/mi"); shop += "/mi_tienda"; os.mkdir(shop)   # con "_", que en las sesiones es también la "/"
 program, failures = here + "/build/pro-agent", 0
 
 def check(name, ok, detail=""):

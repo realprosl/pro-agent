@@ -9,6 +9,7 @@
 //   refresh  "<nombre>": vuelve a pintar ese panel suyo (ver panels.ts)
 //   open / close  "<nombre>": abre o cierra esa ventana suya
 //   on / off  "<nombre>": pone o quita un plugin, y se acuerda
+//   listen   start, stop o cancel: graba con el micrófono de quien mira la pantalla; llega a input:audio (tui/listen.ts)
 //   command  una orden, con su "/": como si la escribiera la persona
 //   notice / error   un aviso
 //
@@ -30,6 +31,9 @@ import { insertText, activity } from "./ui";
 // Hace una orden. La pone main.ts: commands.ts usa este fichero.
 let runOrder: (line: string) => void = (line: string): void => {};
 export function setRunner(run: (line: string) => void): void { runOrder = run; }
+// Grabar en la pantalla de quien lo pide: tui/listen.ts, que usa este fichero.
+let listening: (action: string) => void = (action: string): void => {};
+export function setListener(work: (action: string) => void): void { listening = work; }
 function order(line: string): void {
   const run = runOrder;
   if (line.startsWith("/")) run(line);
@@ -56,6 +60,7 @@ export function perform(records: string): void {
     else if (kind == "open") showWindow(name);
     else if (kind == "close") closeWindow(name);
     else if (kind == "on" || kind == "off") turns.push(kind + "\n" + name);
+    else if (kind == "listen") listening(value);
     else if (kind == "status") activity.set(value);
     else if (kind == "insert") insertText(value);
     else if (kind == "command") order(value);

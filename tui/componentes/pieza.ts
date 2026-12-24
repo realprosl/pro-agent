@@ -8,7 +8,7 @@
 //
 //   button   "<cuál>\n<variante>\n<texto>"             row     registros, uno al lado de otro
 //   box      "<clases>\n<título>\n<pie>\n<registros>"   field   el campo de lo escrito (su pista)
-//   files    un botón para elegir ficheros
+//   files    un botón para elegir ficheros             icon    "<cuál>\n<texto>", un botón sin fondo
 import { View, Variant, useKey, FILL, Box, Button, Column, FilePicker, Lines, Pressable, Row, Text, TextInput, Empty } from "easy-ui/ui";
 import { rawElement } from "easy-ui/lib/html/element";
 import { fitWidth } from "easy-ui/lib/ansi";
@@ -95,6 +95,7 @@ function Suelto(at: Sitio, role: string, content: string, guard: (key: string) =
   if (role == "item") return Pressable((): void => press(parts[0]), dibujo(parts.slice(1).join("\n")));
   if (role == "button") return Button({ variant: variantOf(parts[1]), onPress: () => { press(parts[0]); } }, Text(parts.slice(2).join(" ")));
   // Con la lista abierta, enter es para lo marcado.
+  if (role == "icon") return Button({ ghost: true, style: clase("clip"), onPress: () => { press(parts[0]); } }, Text(parts.slice(1).join(" ")));
   if (role == "field") return TextInput({ bind: draft, onSubmit: (typed: string) => { if (guard("enter") == false) tell(service, payload + record("send", typed)); }, placeholder: content });
   if (role == "files") return FilePicker({}, Text(content, { style: clase("clip") }));
   return dibujo(content);

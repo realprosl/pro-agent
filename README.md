@@ -86,7 +86,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`, `/plugin-create`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `later.ts` (dejar algo para después sin perder qué pantalla lo pide), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `listen.ts` (dictar desde otro equipo), `later.ts` (dejar algo para después sin perder qué pantalla lo pide), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. `outcome.ts` dice en qué ha quedado una petición y `web/api.ts` reparte la API entre los plugins. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `create/`, `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -103,6 +103,8 @@ la web solo tiene su reparto (`web/app.ts`) y su CSS (`web/estilo.ts`).
 
 <p align="center"><img src="docs/img/web.png" width="820" alt="La misma sesión en el navegador, con botones para contestar al permiso"></p>
 
+- 🎤 dicta con el micrófono de ese equipo: al callar, o al pulsarlo otra vez, se transcribe y se escribe en el campo. El
+  navegador pide permiso, y solo lo da con https o en `localhost`.
 - Los permisos se contestan con botones o con las mismas teclas. Cada respuesta va con su
   pregunta: un clic tardío no puede aprobar la siguiente.
 - Escucha solo en este equipo (puerto 4747 o el siguiente libre) y la dirección lleva una clave.
@@ -155,8 +157,12 @@ permiso, parado).
 - ctrl+c y `/quit` cierran solo tu pantalla. Si se corta la red, `--connect` vuelve a conectar solo.
 - `--connect` es un programa aparte, `build/pro-agent-connect`: se puede copiar solo a un equipo que no tenga
   pro-agent.
-- Lo que depende del equipo es el del servidor: `/voice` graba su micrófono, `ctrl+v` mira su portapapeles y una
-  cuenta que vuelva a `127.0.0.1` tras entrar vuelve a él. Las imágenes se adjuntan desde la web.
+- **Dictar** graba con el micrófono de quien habla: el 🎤 de la web o `ctrl+r`, también con `--connect`. El sonido va al
+  servidor y lo transcribe lo que diga su línea `voice`; en uno pequeño, mejor un servicio que Whisper ([Voz](#voz)).
+- **Entrar en una cuenta** (`/chatgpt login`) abre la página en tu navegador. Si al final va a una dirección de `127.0.0.1` que
+  no carga, cópiala y pégala donde escribes: no le llega al modelo.
+- `ctrl+v` mira el portapapeles del servidor, y el botón de los cascos solo vale en el equipo donde corre pro-agent. Las
+  imágenes se adjuntan desde la web.
 - Para una sola carpeta, sin lista, `cd carpeta && pro-agent --serve`, con las mismas `--port`, `--host` y `--domain`.
   Su clave es la misma (`--server-key`, `--new-server-key`).
 
@@ -511,6 +517,9 @@ Lo que hace falta:
 2. `/voice` dice qué falta. La primera vez, el botón necesita permiso: muestra la orden, que solo abre los botones de
    cascos (dispositivos `(AVRCP)`), no tu teclado.
 3. Instala `evtest`. Con él, el botón es solo de pro-agent mientras está abierto; sin él, la música responde también.
+
+Desde la web o con `--connect` graba el micrófono de ese otro equipo, 115 segundos como mucho; `--connect` necesita ahí
+`parecord`, `pw-record` o `arecord`. Lo dictado se escribe sin enviarse, salvo con `voice_send always`.
 
 Con el micrófono de los cascos, estos pasan al modo de llamada mientras grabas, y la música suena peor ese rato. PipeWire hace el cambio solo si
 los cascos son la entrada predeterminada. En ese modo algunos no mandan el botón: deja que termine al callar, o usa

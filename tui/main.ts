@@ -23,7 +23,8 @@ import { startLines as readLines, tickLines } from "./line_mode";
 import { become, restart } from "./restart";
 import { setProject } from "./ui";
 import { resumeCallback, setServing, setWeb } from "./plugin_commands";
-import { bootPlugins, doTurns, setRunner } from "./actions";
+import { bootPlugins, doTurns, setListener, setRunner } from "./actions";
+import { checkListening, listenThere } from "./listen";
 import { runCommand } from "./commands";
 import { loadLayout, misplaced } from "./layout";
 import { loadShortcuts } from "./shortcuts";
@@ -218,6 +219,7 @@ if (existsSync("AGENTS.md")) {
 setBasePrompt(system);
 system = refreshSystem();
 setRunner(runCommand);
+setListener(listenThere);
 setProject(cwd, process.env["HOME"] ?? "");
 onSaved(tellSaved);
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
@@ -279,6 +281,7 @@ else {
     const proposal: string = takeProposal();
     if (proposal.length > 0) propose(proposal);
     resumeCallback();
+    checkListening();
     tellState();
     doTurns();
     if (lines) tickLines(); else closeOrphans();

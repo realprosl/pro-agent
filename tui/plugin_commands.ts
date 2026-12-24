@@ -3,7 +3,7 @@
 import { activeRoot } from "easy-ui/lib/core/component";
 import { spawnSync } from "estatic:child_process";
 import { parseInt } from "estatic:number";
-import { exit, go } from "easy-ui/ui";
+import { exit, go, listen, openUrl } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
 import { addEntry, clearScreen, sessionPath } from "./state";
 import { clearSubagents } from "./subagents";
@@ -115,7 +115,11 @@ function step(name: string, payload: string): void {
     if (waiting.isOk() == false) { addEntry("error", waiting.error()); return; }
     waitingName = name;
     waitingPayload = payload;
-    addEntry("command", "command:" + name + " " + parts.slice(3).join("\n"));
+    // Una primera línea con una dirección es la que hay que abrir, en el equipo de quien lo pide.
+    const url: string = parts[3].startsWith("https://") ? parts[3] : "";
+    const far: boolean = listen("");
+    if (url.length > 0 && openUrl(url) == false) spawnSync("/bin/sh", ["-c", "{ xdg-open \"$1\" || open \"$1\"; } >/dev/null 2>&1 </dev/null &", "sh", url]);
+    addEntry("command", "command:" + name + " " + parts.slice(url.length > 0 ? 4 : 3).join("\n") + (url.length > 0 ? "\nSi no se abre: " + url : "") + (far ? "\nAl final irá a una página de 127.0.0.1 que no carga: copia su dirección y pégala aquí, donde escribes." : ""));
     return;
   }
   if (reply.startsWith("attach\n")) { takeRecords(reply.substring(7)); return; }

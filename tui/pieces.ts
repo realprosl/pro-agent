@@ -11,10 +11,12 @@
 //
 //   draft / above   lo escrito y las líneas de encima      submit   un mensaje, o una orden
 //   quiet           texto para el que no se ofrece nada    clipboard / detach   adjuntos
+//   dictate         el botón del micrófono (hay dictado si llega dictation)
 //   answer          "<pregunta>\n<y|n|a|p>"                cancel   "<pregunta>"
 //   move            mueve la marca de la lista             choose   "<cuál>\n<su nombre>"
 //
 // y los de actions.ts.
+import { canDictate, pressDictate } from "./listen";
 import { later } from "./later";
 import { signal } from "easy-ui/ui";
 import { parseInt } from "estatic:number";
@@ -24,6 +26,7 @@ import { performSoon } from "./actions";
 import { askInput, attached, dropLastAttachment, takeAttachments, Attachment } from "./attachments";
 import { cancelChoice, choiceTitle, choosing, moveChoice, options, Option, position, takeChoice } from "./choice";
 import { runCommand } from "./commands";
+import { pastedCallback } from "./callback";
 import { hideFor } from "./completion";
 import { addEntry } from "./state";
 import { callService, hasService, modelName, pluginViewOf } from "./registry";
@@ -37,6 +40,7 @@ function act(kind: string, value: string): void {
   const first: string = eol < 0 ? value : value.substring(0, eol);
   if (kind == "submit") send(value);
   else if (kind == "clipboard") askInput("input:clipboard", "");
+  else if (kind == "dictate") pressDictate();
   else if (kind == "detach") dropLastAttachment();
   else if (kind == "answer") answerConfirmation(value.substring(eol + 1), parseInt(first));
   else if (kind == "cancel") cancelConfirmation(parseInt(first));
@@ -47,6 +51,8 @@ function act(kind: string, value: string): void {
 /** Lo que se envía desde la entrada: un mensaje, o una orden si empieza por "/". */
 export function send(text: string): void {
   scroll.set(0);
+  // La dirección en la que acabó el navegador de otro equipo: lleva un código, y no es para el modelo.
+  if (pastedCallback(text)) return;
   if (text.startsWith("/")) runCommand(text.trim());
   else submitSoon(text, takeAttachments(text));
 }
@@ -94,7 +100,7 @@ export function callView(service: string, payload: string): string { return plug
 export function doing(): string { return fact("phase", phase.get()) + fact("tool", pendingCall.get().tool) + fact("activity", activity.get()); }
 
 export function inputData(): string {
-  return doing() + fact("draft", draft.get()) + fact("model", modelName.get()) + fact("folder", projectPath())
+  return doing() + flag("dictation", canDictate()) + fact("draft", draft.get()) + fact("model", modelName.get()) + fact("folder", projectPath())
     + above.get().map((line: string): string => fact("above", line)).join("")
     + attached.get().map((file: Attachment): string => fact("attached", file.name)).join("");
 }

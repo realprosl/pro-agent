@@ -6,7 +6,9 @@
 //   boot:voice          empieza a vigilar el botón
 //   key:ctrl+r, key:escape
 //   worker:voice-record graba y transcribe, en otro proceso (voice/record.ts)
-//   event:voice-record, event:voice-button   lo que van diciendo los procesos
+//   input:audio         el botón del micrófono, y lo que graba la pantalla de otro equipo (tui/listen.ts)
+//   worker:voice-file   lo transcribe
+//   event:voice-record, event:voice-file, event:voice-button   lo que van diciendo los procesos
 //   worker:voice-install  escribe la orden que prepara Whisper (la usa install.sh)
 //   secrets:voice       las variables con claves, que bash no debe ver
 //   command:voice       /voice: cómo está todo; use cambia quién transcribe y lo guarda en la configuración; install, Whisper
@@ -18,16 +20,17 @@ import { line } from "../views";
 import { keyValue } from "../keys";
 import { Settings, readSettings, voiceFolder, hasProgram, whisperPath, modelPath, recorder, knownModel, installScript, findButton, buttonRule, canRead, useProblem, chooseUse, savedUse, saveUse, whisperModels, chosenService, serviceProblem, whisperReady } from "../voice/setup";
 import { Service, serviceNames, servicesNamed } from "../voice/cloud";
-import { recordAndTranscribe } from "../voice/record";
+import { recordAndTranscribe, transcribeFile } from "../voice/record";
 import { buttonScript } from "../voice/button";
 
 let settings: Settings = new Settings();
 let recording: boolean = false;
 let fromButton: boolean = false;
+let away: boolean = false;        // graba otro equipo: el de la pantalla desde la que se ha pedido
 let lastPress: number = 0;
 let watching: string = "";       // el dispositivo que se está leyendo
 
-@dlexport("plugin_info") function info(): string { return "voice\nboot:voice,key:ctrl+r,key:escape,worker:voice-record,worker:voice-install,secrets:voice,complete:voice,event:voice-record,event:voice-button,command:voice,start:voice\ncommand:voice: dictado por voz"; }
+@dlexport("plugin_info") function info(): string { return "voice\nboot:voice,key:ctrl+r,key:escape,worker:voice-record,worker:voice-install,worker:voice-file,event:voice-file,input:audio,secrets:voice,complete:voice,event:voice-record,event:voice-button,command:voice,start:voice\ncommand:voice: dictado por voz"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   let fresh: Settings = readSettings(options);
@@ -44,23 +47,54 @@ function stopFile(): string { return voiceFolder() + "/parar-" + numberToString(
 function serviceReady(): boolean { return chosenService(settings).some((one: Service): boolean => serviceProblem(one).length == 0); }
 function ready(): boolean { return serviceReady() || whisperReady(settings); }
 
-// Empieza o, si ya está grabando, termina.
-function toggle(button: boolean): string {
+// Lo mismo, pero graba la pantalla de otro equipo.
+function toggleThere(): string {
+  if (ready() == false) return record("notice", "para dictar falta algo: mira /voice");
+  recording = true;
+  fromButton = false;
+  away = true;
+  return record("status", "pidiendo el micrófono de tu equipo…") + record("listen", "start");
+}
+
+function audio(payload: string): string {
+  const parsed = parseTranscript(payload);
+  if (parsed.isOk() == false) return "";
+  const kinds: string[] = parsed.value().roles;
+  if (kinds.includes("press")) return toggle(false, kinds.includes("remote"));
+  if (kinds.includes("event") == false) return "";
+  const parts: string[] = parsed.value().contents[kinds.indexOf("event")].split("\n");
+  const path: string = parts[2];
+  if (recording == false || away == false) { if (path.length > 0) rmSync(path); return ""; }
+  if (parts[0] == "listening") return listening(1);
+  if (parts[0] == "level") return listening(parts[1].charCodeAt(0) - 48);
+  if (parts[0] == "error") return ended(record("notice", parts[1]));
+  return record("status", "transcribiendo…") + record("start", "voice-file\n" + path + "\n" + settings.use + "\n" + settings.model);
+}
+
+function chosenBy(payload: string): string {
+  const parts: string[] = payload.split("\n");
+  chooseUse(settings, parts[1]);
+  settings.model = parts[2];
+  return parts[0];
+}
+
+// Empieza o, si ya está grabando, termina. `there`: la pantalla que lo pide es de otro equipo.
+function toggle(button: boolean, there: boolean): string {
+  if (recording && away) return record("listen", "stop");
+  if (recording == false && there) return toggleThere();
   if (recording) { writeFileSync(stopFile(), ""); return ""; }
   if (recorder(settings).length == 0 || ready() == false) return record("notice", "para dictar falta algo: mira /voice");
   mkdirSync(voiceFolder(), { recursive: true });
   rmSync(stopFile());
   recording = true;
+  away = false;
   fromButton = button;
   return record("status", "preparando el micrófono…") + record("start", "voice-record\n" + stopFile() + "\n" + settings.use + "\n" + settings.model);
 }
 
 // En el otro proceso, que solo ha leído la configuración: "<parar>\n<quién transcribe>\n<modelo de Whisper>".
 function dictate(payload: string): void {
-  const parts: string[] = payload.split("\n");
-  chooseUse(settings, parts[1]);
-  settings.model = parts[2];
-  recordAndTranscribe(settings, parts[0]);
+  recordAndTranscribe(settings, chosenBy(payload));
 }
 
 const bars: string = "▁▂▃▄▅▆▇█";   // 3 bytes cada una
@@ -111,7 +145,7 @@ function button(event: string): string {
   const now: number = Date.now();
   if (now - lastPress < 600) return "";
   lastPress = now;
-  return toggle(true);
+  return toggle(true, false);
 }
 
 function state(): string {
@@ -179,13 +213,15 @@ function completed(typed: string): string {
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
   if (service == "boot:voice") return ok(watchButton());
-  if (service == "key:ctrl+r") return ok(toggle(false));
-  if (service == "key:escape") return ok(recording ? record("stop", "voice-record") + ended(record("notice", "dictado cancelado")) : "");
+  if (service == "key:ctrl+r") return ok(toggle(false, payload.includes("remote ")));
+  if (service == "input:audio") return ok(audio(payload));
+  if (service == "key:escape") return ok(recording ? (away ? record("listen", "cancel") + record("stop", "voice-file") : record("stop", "voice-record")) + ended(record("notice", "dictado cancelado")) : "");
   if (service == "event:voice-button") return ok(button(payload));
-  if (service == "event:voice-record") {
+  if (service == "event:voice-record" || service == "event:voice-file") {
     if (payload.startsWith("line\n")) return ok(recording ? heard(payload.substring(5)) : "");
     return ok(recording ? ended(record("error", "dictado: se cortó " + payload.substring(5).trim())) : "");
   }
+  if (service == "worker:voice-file") { transcribeFile(settings, chosenBy(payload)); return ok(""); }
   if (service == "worker:voice-record") { dictate(payload); return ok(""); }
   if (service == "complete:voice") {
     const parsed = parseTranscript(payload);

@@ -12,7 +12,7 @@ import { Database, Row, Value } from "sqlite/sqlite";
 import { charStart, option, parseTranscript, record } from "../common";
 import { line } from "../views";
 import { realPath } from "../paths";
-import { Session, addRecord, matchOf, sessionFor, sessionsFolder, store } from "../history/store";
+import { Session, addRecord, folderPath, matchOf, sessionFor, sessionsFolder, store } from "../history/store";
 import { sessionsApi } from "../history/api";
 import { Asked } from "../api/reply";
 import { importSessions } from "../history/import";
@@ -67,7 +67,7 @@ const mine: string = "SELECT id, title, folder, path, input, output, " + when + 
 
 function folderHere(): string { return root.replaceAll("/", "_"); }
 function short(path: string): string { const home: string = process.env["HOME"] ?? ""; return home.length > 1 && (path == home || path.startsWith(home + "/")) ? "~" + path.substring(home.length) : path; }
-function placeOf(row: Row): string { return row.getText("path").length > 0 ? short(row.getText("path")) : row.getText("folder").replaceAll("_", "/"); }
+function placeOf(row: Row): string { return row.getText("path").length > 0 ? short(row.getText("path")) : folderPath(row.getText("folder")); }
 function tokens(n: number): string { return n < 1000 ? numberToString(n) : n < 1000000 ? numberToString(Math.round(n / 1000)) + "k" : numberToString(Math.round(n / 100000) / 10) + "M"; }
 function flat(text: string): string { return text.split("\n").map((row: string): string => row.trim()).join(" "); }
 
