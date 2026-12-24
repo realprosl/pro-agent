@@ -1,8 +1,8 @@
 {
   "entry": "tui/main.ts",
   "aliases": {
-    "easy-ui": "./.build/deps/easy-ui@grabar",
-    "easy-tui": "./.build/deps/easy-ui@grabar",
+    "easy-ui": "./.build/deps/easy-ui@v0.13.0",
+    "easy-tui": "./.build/deps/easy-ui@v0.13.0",
     "whatsapp": "./.build/deps/whatsapp@main",
     "sqlite": "./.build/deps/sqlite@main"
   },
@@ -13,7 +13,7 @@
     "linkFlags": ["-Wl,--gc-sections", "-Wl,--as-needed", "-s"]
   },
   "dependencies": {
-    "easy-ui": { "url": "https://github.com/realprosl/easy-ui", "version": "grabar", "commit": "c965e1c6ce477cbfd11a75408bd5dc55dcbe4829", "global": false },
+    "easy-ui": { "url": "https://github.com/realprosl/easy-ui", "version": "v0.13.0", "commit": "25256e76f62c76d073602c7e7cbe023ef6ff8b3a", "global": false },
     "whatsapp": { "url": "https://github.com/realprosl/estatic-lib-whatsapp", "version": "main", "commit": "3842e38038331b44b1baaa92283f01be5932836e", "global": false },
     "sqlite": { "url": "https://github.com/realprosl/estatic-lib-sqlite", "version": "main", "commit": "f5cff13a4c58906c52b103a8362243f551691d00", "global": false }
   }
