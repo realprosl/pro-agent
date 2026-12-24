@@ -41,7 +41,7 @@ for _ in range(50):
     time.sleep(0.1)
 conf = os.path.join(home, "test.conf")
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "commands", "welcome", "conversation", "prompt", "complete", "ask", "choose", "status", "usage", "agents", "models", "permissions", "skills", "attach", "voice", "voice_deep"]:
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_edit", "tool_bash", "tool_grep", "tool_glob", "tool_agent", "tool_plugin", "commands", "welcome", "conversation", "prompt", "complete", "ask", "choose", "status", "usage", "agents", "models", "permissions", "skills", "attach", "voice"]:
         f.write("plugin %s/build/lib%s.so\n" % (here, p))
     f.write("option llm_model fake\noption llm_base_url http://127.0.0.1:%s\noption tool_root .\n" % open(server_port).read())
 
@@ -541,7 +541,7 @@ def mode(how, said="\n Arregla la\n función ñ.\n"):
     with open(home + "/dicho", "w") as f: f.write(said)
 button_path = home + "/boton"; os.mkfifo(button_path)
 voice_conf = home + "/voz.conf"; shutil.copy(conf, voice_conf)
-with open(voice_conf, "a") as f: f.write("option voice_button %s\noption voice_deep_url http://127.0.0.1:%s/v1/tools/asr\n" % (button_path, open(server_port).read()))
+with open(voice_conf, "a") as f: f.write("option voice_button %s\n" % button_path)
 venv = {"PATH": bin_ + ":" + os.environ["PATH"]}
 gone = lambda: not subprocess.run(["pgrep", "-f", bin_ + "/parecord"], capture_output=True, text=True).stdout
 def settle(test, seconds=5):
@@ -620,24 +620,51 @@ os.close(button)
 program("evtest", '#!/bin/sh\n[ "$1" = --grab ] || exit 1\necho "  Event type 1 (EV_KEY)"; echo "Event: time 1.5, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 1"; echo "Event: time 1.6, type 1 (EV_KEY), code 200 (KEY_PLAYCD), value 0"; exec sleep 60\n')
 pid, fd, s = start(env=venv); check("con evtest, el botón es solo suyo", wait(fd, s, "♪ escuchando"), s); close(pid, fd); settle(gone)
 
-# /voice-deep: el mismo dictado, transcrito por la API de DeepSeek y sin Whisper instalado.
-os.remove(bin_ + "/evtest"); os.remove(voice + "/ggml-large-v3-turbo-q5_0.bin"); os.remove(home + "/whisper.args"); mode("habla")
+# Con un servicio en vez de Whisper: la línea «voice» de la configuración.
+os.remove(bin_ + "/evtest"); os.remove(home + "/whisper.args"); mode("habla"); model_file = voice + "/ggml-large-v3-turbo-q5_0.bin"
 kept = lambda: [f for f in os.listdir(voice) if f.startswith("grabando") and time.time() - os.path.getmtime(voice + "/" + f) < 5]
-pid, fd, s = start(env=venv); wait(fd, s, "voz: sin instalar"); button = plug()
-send(fd, "/voice-deep\r"); check("/voice-deep cambia a DeepSeek", wait(fd, s, "ahora transcribe DeepSeek"), s)
-send(fd, "/voice\r"); check("y /voice lo dice", wait(fd, s, "✓ transcribe DeepSeek") and "✗ modelo" not in s.text(), s)
+def using(line, path, key="DEEPSEEK_API_KEY"):
+    global conf
+    conf = home + "/servicio.conf"; shutil.copy(voice_conf, conf)
+    with open(conf, "a") as f: f.write("voice %s   # así\noption voice_%s_url http://127.0.0.1:%s%s\noption voice_%s_key_env %s\n" % (line, line.split()[0], open(server_port).read(), path, line.split()[0], key))
+using("deepseek", "/v1/tools/asr"); os.remove(model_file)
+pid, fd, s = start(env=venv); check("con un servicio no hace falta Whisper", wait(fd, s, "voz: ctrl+r"), s); button = plug()
+send(fd, "/voice\r"); check("/voice dice quién transcribe y que falta la reserva", wait(fd, s, "✓ transcribe DeepSeek") and "✗ modelo large" in s.text(), s)
 send(fd, "\x12"); check("DeepSeek transcribe lo dictado, sin Whisper", wait(fd, s, "› Desde la «nube».") and not os.path.exists(home + "/whisper.args") and "♪" not in s.text(), s)
 kind, sent = open(log + ".voz", "rb").read().split(b"\n", 1); at = sent.index(b"RIFF"); size = struct.unpack("<I", sent[at + 4:at + 8])[0] + 8
 check("recibe el WAV entero en el campo file", kind.startswith(b"multipart/form-data") and b'name="file"; filename="dictado.wav"' in sent[:at] and size > 32000 and sent[at + size:].startswith(b"\r\n--"))
 check("y el audio se borra", settle(lambda: not kept()))
 send(fd, "\x15"); press(200); check("con el botón también se envía", wait(fd, s, "eco: Desde la «nube»."), s); idle()
-open(log + ".saturado", "w").close(); send(fd, "\x12"); check("si falla, lo dice", wait(fd, s, "DeepSeek: está saturado"), s); os.remove(log + ".saturado")
-send(fd, "/plugin unload voice-deep\r"); wait(fd, s, "voice-deep:"); send(fd, "\x12"); check("sin el plugin, lo explica", wait(fd, s, "falta el plugin voice-deep"), s)
+open(log + ".saturado", "w").close(); send(fd, "\x12"); check("si falla y no hay Whisper, dice las dos cosas", wait(fd, s, "DeepSeek: está saturado. Whisper lo haría"), s)
+open(model_file, "w").close(); send(fd, "\x12")
+check("si falla, Whisper transcribe la misma grabación", wait(fd, s, "› Arregla la función ñ.") and "está saturado. Lo transcribe Whisper" in s.text(), s); os.remove(log + ".saturado")
+send(fd, "\x15"); before = open(conf).read(); send(fd, "/voice u"); check("detrás de /voice se ofrece use", wait(fd, s, "quién transcribe: whisper"), s)
+send(fd, "se "); check("y detrás, los servicios: cuál está en uso y qué clave falta", wait(fd, s, "falta GEMINI_API_KEY") and "le envía el audio · en uso" in s.text(), s)
+send(fd, "whi\r"); check("/voice use lo cambia en marcha", wait(fd, s, "✓ transcribe Whisper, en tu equipo"), s); os.remove(home + "/whisper.args")
+check("y en la configuración, sin tocar lo demás", open(conf).read() == before.replace("voice deepseek   # así", "voice whisper   # así"))
+send(fd, "\x12"); check("y también lo usa el proceso que graba", wait(fd, s, "› Arregla la función ñ.") and os.path.exists(home + "/whisper.args"), s)
+send(fd, "\x15"); send(fd, "/voice use claude\r"); check("uno que no transcribe se rechaza", wait(fd, s, "no sé transcribir con «claude»"), s)
+send(fd, "/plugin reload voice\r"); wait(fd, s, "voice: recargado"); send(fd, "/clear\r"); send(fd, "/voice\r"); check("al recargar el plugin se mantiene lo elegido", wait(fd, s, "✓ transcribe Whisper, en tu equipo"), s)
+check("y no se guarda", "voice whisper " in open(conf).read())
 close(pid, fd); settle(gone); os.close(button)
-pid, fd, s = start(key="mala", env=venv); check("se recuerda al volver a abrir", wait(fd, s, "voz: ctrl+r"), s)
-send(fd, "\x12"); check("explica que la clave no vale", wait(fd, s, "DeepSeek: la clave no vale"), s)
-send(fd, "/voice-deep off\r"); check("/voice-deep off vuelve a Whisper", wait(fd, s, "vuelve a transcribir Whisper"), s)
-send(fd, "\x12"); check("que hay que instalar", wait(fd, s, "para dictar falta algo"), s); close(pid, fd)
+using("deepseek", "/v1/tools/asr")
+pid, fd, s = start(key="mala", env=venv); wait(fd, s, "voz: ctrl+r"); send(fd, "\x12")
+check("con una clave que no vale, lo dice y sigue Whisper", wait(fd, s, "› Arregla la función ñ.") and "DeepSeek: la clave no vale" in s.text(), s); close(pid, fd)
+using("deepseek", "/v1/tools/asr", "NO_ESTA"); pid, fd, s = start(env=venv); wait(fd, s, "voz: ctrl+r"); send(fd, "\x12")
+check("sin la clave, también", wait(fd, s, "› Arregla la función ñ.") and "falta la clave NO_ESTA" in s.text(), s); close(pid, fd)
+using("groq otro-modelo", "/v1/audio/transcriptions"); pid, fd, s = start(env=venv); wait(fd, s, "voz: ctrl+r"); send(fd, "\x12")
+check("un servicio como el de OpenAI", wait(fd, s, "› Por el fichero."), s); sent = open(log + ".voz", "rb").read()
+check("con el modelo y el idioma elegidos", b'name="model"\r\n\r\notro-modelo\r\n' in sent and b'name="language"\r\n\r\nes\r\n' in sent and b"RIFF" in sent); close(pid, fd)
+using("gemini", "/voz/chat/completions"); pid, fd, s = start(env=venv); wait(fd, s, "voz: ctrl+r"); send(fd, "\x12")
+check("y uno como el de Gemini", wait(fd, s, "› Por el mensaje."), s)
+sent = json.load(open(log + ".voz")); audio = sent["messages"][0]["content"][1]["input_audio"]
+check("con el audio en el mensaje", sent["model"] == "gemini-flash-latest" and audio["format"] == "wav" and base64.b64decode(audio["data"])[:4] == b"RIFF")
+send(fd, "\x15"); send(fd, "/voice use gemini sordo\r"); wait(fd, s, "(sordo)"); send(fd, "\x12")
+check("si el modelo no admite audio, Whisper", wait(fd, s, "› Arregla la función ñ.") and "Gemini: error 400: no admite audio" in s.text(), s); close(pid, fd)
+using("claude", "/x"); wrong = subprocess.run([here + "/build/pro-agent", "--config", conf, "-p", "hola"], capture_output=True, text=True, env={**os.environ, "HOME": home, "DEEPSEEK_API_KEY": "x"})
+check("en la configuración, lo explica", wrong.returncode != 0 and "Vale: whisper, deepseek, gemini" in wrong.stdout + wrong.stderr)
+conf = voice_conf; prepare = subprocess.run([here + "/build/pro-agent", "--config", conf, "--worker", here + "/build/libvoice.so", "worker:voice-install", ""], capture_output=True, text=True, env={**os.environ, **venv, "HOME": home}).stdout
+check("install.sh recibe la orden que prepara Whisper", "ggml-large-v3-turbo-q5_0.bin" in prepare and subprocess.run(["sh", "-c", prepare + "\n"], pass_fds=(), env={**os.environ, **venv, "HOME": home}).returncode == 0)
 conf = plain_conf
 
 # Modo -p.

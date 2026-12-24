@@ -24,6 +24,8 @@ printf 'plugin %s/build/libtool_read.so\nplugin %s/build/libtool_read.so\n' "$he
 expect "dos plugins con el mismo servicio" "lo ofrecen dos plugins" "$(run "$work/dos.conf")"
 printf 'plugin /no/existe.so\n' > "$work/mal.conf"
 expect "plugin inexistente" "dlopen" "$(run "$work/mal.conf")"
+printf 'plugin %s/build/libtool_read.so\nnada x\n' "$here" > "$work/linea.conf"
+expect "una línea que no es de ningún plugin" "orden desconocida" "$(run "$work/linea.conf" -p hola)"
 
 # 2. La interfaz de terminal
 for v in 1 2; do   # el mismo plugin en dos versiones, para recargarlo en marcha

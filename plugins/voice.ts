@@ -1,18 +1,23 @@
-// Dictado: graba el micrófono, lo transcribe en el equipo con whisper.cpp y lo escribe o
-// lo envía. Se empieza con ctrl+r o con el botón de play/pausa de unos cascos Bluetooth, y
+// La voz: graba el micrófono, lo transcribe y lo escribe o lo envía. Transcribe quien diga la línea
+// «voice» de la configuración: whisper (en el equipo) o un servicio (voice/cloud.ts), sea cual sea el
+// modelo con el que se habla. Si el servicio falla, lo hace Whisper. Se empieza con ctrl+r o con el botón de play/pausa de unos cascos Bluetooth, y
 // termina solo al dejar de hablar (o repitiendo). Linux.
-// Con /voice-deep encendido, la grabación se le pasa a ese plugin para que la transcriba.
 //
 //   boot:voice          empieza a vigilar el botón
 //   key:ctrl+r, key:escape
 //   worker:voice-record graba y transcribe, en otro proceso (voice/record.ts)
 //   event:voice-record, event:voice-button   lo que van diciendo los procesos
-//   command:voice       /voice: cómo está todo, e instalar lo que falte
+//   worker:voice-install  escribe la orden que prepara Whisper (la usa install.sh)
+//   secrets:voice       las variables con claves, que bash no debe ver
+//   command:voice       /voice: cómo está todo; use cambia quién transcribe y lo guarda en la configuración; install, Whisper
+//   complete:voice      lo que se puede poner detrás de /voice
 import { mkdirSync, writeFileSync, rmSync, existsSync } from "estatic:fs";
 import process from "estatic:process";
-import { record, parseTranscript } from "../common";
+import { option, record, parseTranscript } from "../common";
 import { line } from "../views";
-import { Settings, readSettings, voiceFolder, hasProgram, whisperPath, modelPath, recorder, knownModel, installScript, findButton, buttonRule, canRead, deepChosen } from "../voice/setup";
+import { keyValue } from "../keys";
+import { Settings, readSettings, voiceFolder, hasProgram, whisperPath, modelPath, recorder, knownModel, installScript, findButton, buttonRule, canRead, useProblem, chooseUse, savedUse, saveUse, whisperModels, chosenService, serviceProblem, whisperReady } from "../voice/setup";
+import { Service, serviceNames, servicesNamed } from "../voice/cloud";
 import { recordAndTranscribe } from "../voice/record";
 import { buttonScript } from "../voice/button";
 
@@ -22,24 +27,40 @@ let fromButton: boolean = false;
 let lastPress: number = 0;
 let watching: string = "";       // el dispositivo que se está leyendo
 
-@dlexport("plugin_info") function info(): string { return "voice\nboot:voice,key:ctrl+r,key:escape,worker:voice-record,event:voice-record,event:voice-button,command:voice,start:voice\ncommand:voice: dictado por voz"; }
+@dlexport("plugin_info") function info(): string { return "voice\nboot:voice,key:ctrl+r,key:escape,worker:voice-record,worker:voice-install,secrets:voice,complete:voice,event:voice-record,event:voice-button,command:voice,start:voice\ncommand:voice: dictado por voz"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
-  settings = readSettings(options);
+  let fresh: Settings = readSettings(options);
+  const use: string = savedUse(options);
+  const problem: string = useProblem(use);
+  if (problem.length > 0) return err<string>("voice " + use + ": " + problem);
+  chooseUse(fresh, use);
+  settings = fresh;
   return ok("");
 }
 
 function stopFile(): string { return voiceFolder() + "/parar-" + numberToString(process.pid); }
 
+function serviceReady(): boolean { return chosenService(settings).some((one: Service): boolean => serviceProblem(one).length == 0); }
+function ready(): boolean { return serviceReady() || whisperReady(settings); }
+
 // Empieza o, si ya está grabando, termina.
 function toggle(button: boolean): string {
   if (recording) { writeFileSync(stopFile(), ""); return ""; }
-  if (recorder(settings).length == 0 || (deepChosen() == false && (whisperPath(settings).length == 0 || modelPath(settings).length == 0))) return record("notice", "para dictar falta algo: mira /voice");
+  if (recorder(settings).length == 0 || ready() == false) return record("notice", "para dictar falta algo: mira /voice");
   mkdirSync(voiceFolder(), { recursive: true });
   rmSync(stopFile());
   recording = true;
   fromButton = button;
-  return record("status", "preparando el micrófono…") + record("start", "voice-record\n" + stopFile());
+  return record("status", "preparando el micrófono…") + record("start", "voice-record\n" + stopFile() + "\n" + settings.use + "\n" + settings.model);
+}
+
+// En el otro proceso, que solo ha leído la configuración: "<parar>\n<quién transcribe>\n<modelo de Whisper>".
+function dictate(payload: string): void {
+  const parts: string[] = payload.split("\n");
+  chooseUse(settings, parts[1]);
+  settings.model = parts[2];
+  recordAndTranscribe(settings, parts[0]);
 }
 
 const bars: string = "▁▂▃▄▅▆▇█";   // 3 bytes cada una
@@ -65,7 +86,7 @@ function heard(text: string): string {
   if (what == "level") return listening(rest.charCodeAt(0) - 48);
   if (what == "transcribing") return record("status", "transcribiendo…");
   if (what == "text") return ended(record(delivery(), rest));
-  if (what == "recorded") return ended("") + record("status", "transcribiendo…") + record("start", "voice-deep\n" + delivery() + "\n" + rest);
+  if (what == "fallback") return record("notice", rest + ". Lo transcribe Whisper") + record("status", "transcribiendo con Whisper…");
   if (what == "nothing") return ended(record("notice", rest));
   if (what == "error") return ended(record("error", "dictado: " + rest));
   return "";
@@ -98,14 +119,17 @@ function state(): string {
   const tool: string = recorder(settings);
   const whisper: string = whisperPath(settings);
   const model: string = modelPath(settings);
-  const deep: boolean = deepChosen();
-  const missing: string = deep ? "  · sin " : "  ✗ ";
   const out: string[] = [
     "Dictado: ctrl+r, o el botón de play/pausa de los cascos",
-    (deep ? "  ✓ transcribe DeepSeek (/voice-deep off vuelve a Whisper)" : "  ✓ transcribe Whisper en tu equipo (/voice-deep usa DeepSeek, más rápido)"),
+    ...chosenService(settings).map((one: Service): string => {
+      const lacks: string = serviceProblem(one);
+      const name: string = one.label + (one.model.length > 0 ? " (" + one.model + ")" : "");
+      return lacks.length == 0 ? "  ✓ transcribe " + name + ": el audio se le envía; si falla, Whisper" : "  ✗ " + name + ": " + lacks + (lacks.includes("clave") ? " (expórtala o /models key " + one.name + ")" : "") + "; mientras, Whisper";
+    }),
+    ...(chosenService(settings).length == 0 ? ["  ✓ transcribe Whisper, en tu equipo"] : []),
     (tool.length > 0 ? "  ✓ grabadora: " + tool.split(" ")[0] : "  ✗ grabadora: instala pulseaudio-utils o pipewire"),
-    (whisper.length > 0 ? "  ✓ whisper: " + whisper : missing + "whisper: /voice install"),
-    (model.length > 0 ? "  ✓ modelo: " + settings.model : missing + "modelo " + settings.model + ": /voice install")
+    (whisper.length > 0 ? "  ✓ whisper: " + whisper : "  ✗ whisper: /voice install"),
+    (model.length > 0 ? "  ✓ modelo: " + settings.model : "  ✗ modelo " + settings.model + ": /voice install")
   ];
   if (settings.button == false) out.push("  · botón: desactivado (voice_button off)");
   else if (device[0].length == 0) out.push("  ✗ botón: no veo unos cascos Bluetooth conectados");
@@ -128,7 +152,29 @@ function command(payload: string): Result<string> {
     settings.model = model;
     return ok("done\n" + state());
   }
-  return err<string>("uso: /voice · /voice install [large-v3-turbo-q5_0 | small-q5_1]");
+  if (text.startsWith("use ")) {
+    const wanted: string = text.substring(4).trim();
+    const problem: string = useProblem(wanted);
+    if (problem.length > 0) return err<string>(problem);
+    chooseUse(settings, wanted);
+    if (saveUse(settings) == false) return err<string>("transcribe " + settings.use + ", pero solo hasta cerrar: no se puede escribir en " + option(settings.options, "config_file", "tui.conf"));
+    return ok("done\n" + state() + "\n  Guardado en " + option(settings.options, "config_file", "") + ": voice " + settings.use);
+  }
+  return err<string>("uso: /voice · /voice use whisper|" + serviceNames().join("|") + " [modelo] · /voice install [large-v3-turbo-q5_0 | small-q5_1]");
+}
+
+// Se llama con cada letra: sin lanzar procesos.
+function completed(typed: string): string {
+  if (typed.startsWith("/voice ") == false) return "";
+  const fits = (rows: string[]): string => rows.filter((row: string): boolean => row.split("\n")[1].startsWith(typed)).map((row: string): string => record(row.split("\n")[1].endsWith(" ") ? "option" : "run", row)).join("");
+  const current: string = settings.use.split(" ")[0];
+  const mark = (name: string): string => name == current ? " · en uso" : "";
+  if (typed.startsWith("/voice use ")) return fits(["whisper\n/voice use whisper\nen tu equipo" + mark("whisper"), ...serviceNames().map((name: string): string => {
+    const key: string = option(settings.options, "voice_" + name + "_key_env", servicesNamed(name)[0].key);
+    return name + "\n/voice use " + name + "\n" + (keyValue(key).length > 0 ? "le envía el audio" : "falta " + key) + mark(name);
+  })]);
+  if (typed.startsWith("/voice install ")) return fits(whisperModels().map((row: string): string => row.split("\n")[0] + "\n/voice install " + row.split("\n")[0] + "\n" + row.split("\n")[1]));
+  return fits(["use\n/voice use \nquién transcribe: whisper o un servicio", "install\n/voice install \nprepara Whisper en tu equipo"]);
 }
 
 @dlexport("plugin_call") function call(service: string, payload: string): Result<string> {
@@ -140,9 +186,18 @@ function command(payload: string): Result<string> {
     if (payload.startsWith("line\n")) return ok(recording ? heard(payload.substring(5)) : "");
     return ok(recording ? ended(record("error", "dictado: se cortó " + payload.substring(5).trim())) : "");
   }
-  if (service == "worker:voice-record") { recordAndTranscribe(settings, payload); return ok(""); }
+  if (service == "worker:voice-record") { dictate(payload); return ok(""); }
+  if (service == "complete:voice") {
+    const parsed = parseTranscript(payload);
+    return parsed.isOk() ? ok(completed(parsed.value().contents[0])) : err<string>(parsed.error());
+  }
+  if (service == "worker:voice-install") {
+    if (knownModel(settings.model)) print(installScript(settings, settings.model));
+    return ok("");
+  }
+  if (service == "secrets:voice") return ok(chosenService(settings).map((one: Service): string => one.key).join(","));
   if (service == "command:voice") return command(payload);
-  if (service == "start:voice") return ok(deepChosen() || (whisperPath(settings).length > 0 && modelPath(settings).length > 0) ? "voz: ctrl+r o el botón de los cascos" : "voz: sin instalar (/voice install, o /voice-deep)");
+  if (service == "start:voice") return ok(ready() ? "voz: ctrl+r o el botón de los cascos" : "voz: sin instalar (/voice install)");
   return err<string>("servicio desconocido: " + service);
 }
 

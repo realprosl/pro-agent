@@ -521,6 +521,7 @@ function readConfig(path: string): Result<string[], string> {
   if (text.isOk() == false) return err<string[]>("no se puede leer " + path);
   const baseDir: string = dirname(path);
   const paths: string[] = [];
+  const own: string[] = [];
   let at: number = 0;
   for (const rawLine of text.value().split("\n")) {
     at = at + 1;
@@ -550,8 +551,15 @@ function readConfig(path: string): Result<string[], string> {
     } else if (command == "allow" || command == "ask" || command == "deny") {
       options = options + command + "=" + rest + "\n";
     } else {
-      return err<string[]>("orden desconocida en " + path + ": " + command);
+      own.push(command);
+      options = options + command + "=" + rest.split("#")[0].trim() + "\n";
     }
   }
+  // «<plugin> …» es para ese plugin, que sabe lo que significa; también si está quitado.
+  for (const name of own) {
+    if (paths.some((p: string): boolean => basename(p).split(".")[0] == "lib" + name) == false && existsSync(pluginsFolder() + "/" + name) == false) return err<string[]>("orden desconocida en " + path + ": " + name);
+  }
+  // Para el que quiera cambiar la suya.
+  options = options + "config_file=" + path + "\n";
   return ok(paths);
 }

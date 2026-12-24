@@ -9,7 +9,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 |---|---|
 | `plugin_info()` | `nombre\nservicios separados por comas\ndescripción`. El nombre y los servicios no pueden chocar con los de otro plugin |
 | `plugin_call(servicio, carga)` | la respuesta a ese servicio, en un `Result<string>` |
-| `plugin_configure(opciones)` | opcional: `option(opciones, "clave", "por defecto")` lee las de `tui.conf` |
+| `plugin_configure(opciones)` | opcional: `option(opciones, "clave", "por defecto")` lee las de `tui.conf`. Una línea `<nombre del plugin> <valor>` le llega como la opción de ese nombre, y `config_file` es la ruta del fichero |
 | `plugin_schema()` | solo para herramientas: su definición en JSON, en una línea |
 | `plugin_view(superficie, servicio, carga)` | opcional: cómo se enseña una herramienta o la respuesta de una orden |
 
