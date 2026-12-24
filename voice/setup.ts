@@ -98,6 +98,10 @@ export function whisperPath(s: Settings): string {
   if (s.whisper.length > 0) return existsSync(s.whisper) ? s.whisper : "";
   const own: string = voiceFolder() + "/whisper.cpp/build/bin/whisper-cli";
   if (existsSync(own)) return own;
+  // El del paquete ya compilado (compilar-whisper.sh), junto a pro-agent.
+  const program = spawnSync("/bin/sh", ["-c", "dirname \"$(readlink /proc/$PPID/exe)\""]);
+  const packed: string = program.stdout.trim() + "/whisper/whisper-cli";
+  if (existsSync(packed)) return packed;
   return hasProgram("whisper-cli") ? "whisper-cli" : "";
 }
 
