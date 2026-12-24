@@ -27,14 +27,14 @@ for src in "${files[@]}"; do
   fi
   # El que reparte entre los proyectos de un servidor.
   if [ "$src" = server/main.ts ]; then
-    etsc build "$src" --release --alias easy-ui "$easy" --binary build/pro-agent-server --no-progress >/dev/null
+    etsc build "$src" --config estatic.config.json --release --binary build/pro-agent-server --no-progress >/dev/null
     echo "programa: build/pro-agent-server"
     continue
   fi
   name="$(basename "${src%.ts}")"
   # Los que se redibujan con cada trozo de respuesta o con cada tecla, optimizados: tardan más en compilar.
   # Lleva SQLite, que trae código en C: sus opciones están en la configuración del proyecto.
-  if grep -q 'history/' "$src"; then
+  if grep -q 'sqlite/sqlite' "$src"; then
     etsc build "$src" --config estatic.config.json --shared --release --binary "build/lib$name.$ext" --no-progress >/dev/null
     echo "plugin: build/lib$name.$ext"
     continue

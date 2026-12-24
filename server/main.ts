@@ -11,7 +11,9 @@ import { serve } from "easy-ui/html";
 import { hostProblem, serverKey } from "../web/access";
 import { addProject, loadProjects } from "./projects";
 import { route, setProgram, startAll } from "./children";
-import { Portada, estilo, setBase } from "./pantalla";
+import { Portada, estilo } from "./pantalla";
+import { setBase } from "./add";
+import { serverApi } from "./api";
 
 function fail(message: string): void {
   printError("pro-agent-server: " + message);
@@ -80,7 +82,7 @@ for (let i = 0; i < folders.length; i++) {
   const added = addProject(folder);
   if (added.isOk() == false) fail(added.error());
 }
-const url = serve(Portada, { port: port, host: host, hosts: domain.length > 0 ? [domain] : [], token: key, login: true, terminal: Portada, forward: route, title: "pro-agent", css: estilo });
+const url = serve(Portada, { port: port, host: host, hosts: domain.length > 0 ? [domain] : [], token: key, login: true, terminal: Portada, forward: route, title: "pro-agent", css: estilo, api: serverApi });
 if (url.isOk() == false) fail(url.error());
 startAll();
 const address: string = domain.length > 0 ? "https://" + domain + "/" : url.value();

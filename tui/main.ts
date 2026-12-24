@@ -16,6 +16,7 @@ import { dirname } from "estatic:path";
 import terminal from "estatic:terminal";
 import { App } from "./app";
 import { startBehind, startServer, startWeb } from "../web/server";
+import { tellState } from "../web/api";
 import { hostProblem, serverKey } from "../web/access";
 import { closeOrphans, fact } from "./pieces";
 import { startLines as readLines, tickLines } from "./line_mode";
@@ -156,6 +157,7 @@ if (worker.length > 0) {
 }
 // Los plugins saben si hay alguien delante y dónde están las fuentes de pro-agent (build/ va dentro).
 if (headless) rules = rules + "headless=1\n";
+if (web) rules = rules + "served=1\n";
 const program: string = shell("readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\"", argument(0));
 rules = rules + "sources=" + dirname(dirname(program)) + "\n";
 const loaded = loadConfig(absolute, rules);
@@ -277,6 +279,7 @@ else {
     const proposal: string = takeProposal();
     if (proposal.length > 0) propose(proposal);
     resumeCallback();
+    tellState();
     doTurns();
     if (lines) tickLines(); else closeOrphans();
     // Se ha quitado lo último que se veía, o se ha vuelto a poner.

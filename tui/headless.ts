@@ -5,7 +5,8 @@ import process from "estatic:process";
 import { jsonEscape } from "estatic:json";
 import { abort, phase, submit, setUnattended } from "./agent";
 import { takeAttachments } from "./attachments";
-import { entries, sessionPath } from "./state";
+import { sessionPath } from "./state";
+import { Outcome, outcomeOf } from "./outcome";
 import { shareGroup } from "./proc";
 import { Spent, spent } from "./usage";
 import { onProgress } from "./progress";
@@ -29,16 +30,9 @@ function showStep(kind: string, text: string): void {
 
 // La última respuesta y, si no acabó bien, por qué.
 function finish(asJson: boolean, progress: boolean): void {
-  let answer: string = "";
-  let failure: string = "";
-  for (const entry of entries.peek()) {
-    const text: string = entry.text.peek();
-    if (entry.kind == "assistant") { answer = text; failure = ""; }
-    else if (entry.kind == "error") failure = text;
-    else if (entry.kind == "info" && (text.startsWith("límite de ") || text.startsWith("respuesta cortada"))) failure = text;
-    else if (entry.kind == "tool") answer = "";
-  }
-  if (failure.length == 0 && answer.trim().length == 0) failure = "el modelo no respondió nada";
+  const done: Outcome = outcomeOf(0);
+  const answer: string = done.answer;
+  const failure: string = done.failure;
   if (asJson) {
     const s: Spent = spent.peek();
     const tag: string = progress ? "\"type\":\"result\"," : "";
