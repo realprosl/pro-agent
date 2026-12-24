@@ -1,25 +1,17 @@
 // Las órdenes que empiezan por "/". Todas son de los plugins (servicios "command:<nombre>").
-import { Root, activeRoot, enterRoot } from "easy-ui/lib/core/component";
+import { later } from "./later";
 import { addEntry } from "./state";
 import { phase } from "./agent";
 import { answerProposal } from "./proposal";
 import { hasCommand, runPlugin } from "./plugin_commands";
 
 // Las que no estorban a lo que esté en marcha.
-const anytime: string[] = ["help", "web", "tools", "model", "quit"];
+const anytime: string[] = ["help", "web", "tools", "model", "projects", "quit"];
 
 // etsc comprueba cada llamada repasando todo lo que hay debajo, una vez por cada sitio que la hace. Lo que lleva a medio
 // programa (órdenes, mensajes, plugins) se deja para la vuelta siguiente: así se repasa una sola vez y compila en mucho menos.
 /** Hace una orden, en la vuelta siguiente. */
-export function runCommand(line: string): void {
-  // Desde la pantalla que la pide: /quit cierra esa, no la de otro ni el servidor.
-  const screen: rc<Root> = activeRoot();
-  setTimeout(() => {
-    const before: rc<Root> = enterRoot(screen);
-    execute(line);
-    enterRoot(before);
-  }, 0);
-}
+export function runCommand(line: string): void { later(() => { execute(line); }); }
 
 function execute(line: string): void {
   const space: number = line.indexOf(" ");

@@ -1,4 +1,4 @@
-"""pro-agent --serve de extremo a extremo: por la web y con pro-agent --connect, contra un modelo falso."""
+"""pro-agent --serve y pro-agent-server de extremo a extremo: por la web y con pro-agent --connect, contra un modelo falso."""
 import fcntl, http.client, os, pty, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, time
 
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,12 +73,15 @@ class Term:
             if (needle(self.text()) if callable(needle) else needle in self.text()): return True
         return False
     def type(self, text): os.write(self.fd, text.encode()); time.sleep(0.15)
-    def close(self):
-        try: self.type("\x03")
-        except OSError: pass
+    def ended(self):
         for _ in range(50):
             self.read(0.05)
             if os.waitpid(self.pid, os.WNOHANG)[0]: return True
+        return False
+    def close(self):
+        try: self.type("\x03")
+        except OSError: pass
+        if self.ended(): return True
         os.kill(self.pid, 9); os.waitpid(self.pid, 0); return False
 
 # --- Por el terminal ---
@@ -101,7 +104,7 @@ check("ctrl+c solo cierra ese terminal", a.close() and server.poll() is None)
 b.read(1); alive = subprocess.run(["pgrep", "-fx", "sleep 30"], capture_output=True, text=True).stdout.split()
 check("lo que estaba haciendo sigue", bool(alive) and "ejecutando bash" in b.text(), b.text())
 b.type("\x1b"); check("y se puede cancelar desde otro", b.wait("cancelado"), b.text())
-b.type("/quit\r"); b.read(1); check("/quit no apaga el servidor", server.poll() is None); b.close()
+b.type("/quit\r"); check("/quit cierra esa pantalla y no apaga el servidor", b.ended() and server.poll() is None)
 
 # --- Por la web ---
 check("la web pide la clave", 'type="password"' in ask("GET", "/")[2])
@@ -133,6 +136,57 @@ a.type("hola\r"); check("y se ve en los dos", a.wait("eco: hola") and b.wait("ec
 def refused(address):
     t = Term(address=address); t.read(1.5); out = t.raw.decode(errors="replace"); t.close(); return out
 check("no manda la clave sin cifrar por internet", "sin cifrar" in refused("http://ejemplo.com") and "sin cifrar" in refused("http://10.malo.com"))
+
+server.terminate(); server.wait()
+
+# --- pro-agent-server: varios proyectos ---
+open(conf, "w").write(base + "plugin %s/build/libprojects.so\n" % here)
+shop, blog = work + "/Mi Tienda", work + "/blog"; os.mkdir(shop); os.mkdir(blog)
+source = work + "/origen"; subprocess.run("git init -q -b main %s && cd %s && echo hola > leeme && git add . && git -c user.name=a -c user.email=a@a commit -qm uno" % (source, source), shell=True, check=True)
+fake = home + "/gitconfig"; open(fake, "w").write('[url "file://%s"]\n\tinsteadOf = https://github.com/ana/notas\n' % source); env["GIT_CONFIG_GLOBAL"] = fake
+def hub(*args):
+    global PORT
+    PORT = free()
+    p = subprocess.Popen([here + "/build/pro-agent-server", "--port", str(PORT), "--config", conf, "--projects", home + "/proyectos", *args], cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=open(home + "/out", "w"), stderr=subprocess.STDOUT)
+    for _ in range(100):
+        try: socket.create_connection(("127.0.0.1", PORT), 0.2).close(); break
+        except OSError: time.sleep(0.1)
+    return p
+def agents(): return subprocess.run(["pgrep", "-f", "pro-agent --hu[b]"], capture_output=True, text=True).stdout.split()
+def settle(test, seconds=6):
+    end = time.time() + seconds
+    while time.time() < end:
+        if test(): return True
+        time.sleep(0.1)
+    return False
+server = hub(shop, blog); said = open(home + "/out").read(); check("pro-agent-server arranca y no enseña la clave", "--connect" in said and new not in said, said)
+a = enter(100, 30); check("en el terminal sale la lista", a.wait("mi-tienda") and a.wait("blog") and a.text().count("parado") == 2 and not agents(), a.text())
+a.type("\r"); check("enter abre el primero", a.wait("herramientas: read", 20) and "Mi Tienda" in a.text() and "proyectos: /projects o alt+p" in a.text(), a.text())
+a.type("para la tienda\r"); check("y se habla con él", a.wait("eco: para la tienda"), a.text())
+a.wait(lambda t: "esc cancela" not in t.split("eco: para la tienda")[-1], 5)
+a.type("lento\r"); a.wait("¿Permitir bash?"); a.type("\x1bp"); check("alt+p vuelve a la lista, que dice cómo está", a.wait("pide permiso"), a.text())
+_, headers, _ = ask("POST", "/login", "clave=%s\r\n" % new); cookie = {"Cookie": headers["Set-Cookie"].split(";")[0]}
+check("un proyecto que no existe, lo dice", "No hay ningún proyecto" in ask("GET", "/p/nada/", None, cookie)[2])
+status, _, text = ask("GET", "/p/blog/", None, cookie); check("la web lo arranca y espera", status == 503 and "Arrancando" in text, text)
+check("y luego entra", settle(lambda: "app.js" in ask("GET", "/p/blog/", None, cookie)[2], 20)); check("cada proyecto, en su proceso", len(agents()) == 2)
+vars_ = lambda pid: set(x.split(b"=")[0] for x in open("/proc/%s/environ" % pid, "rb").read().split(b"\0"))
+check("la clave de dentro no se ve desde fuera", all(vars_(p) - vars_(server.pid) <= {b"PRO_AGENT_HUB", b"PWD", b"OLDPWD"} and not re.search(rb"[0-9a-f]{48}", open("/proc/%s/cmdline" % p, "rb").read()) for p in agents()), [vars_(p) - vars_(server.pid) for p in agents()])
+a.type("\r"); check("se vuelve al primero donde estaba", a.wait("¿Permitir bash?"), a.text()); a.type("n"); a.wait(lambda t: "¿Permitir" not in t)
+a.type("/projects\r"); check("/projects también vuelve", a.wait("quitar de la lista", 3) or a.wait("Añadir"), a.text())
+# Tabuladores: tienda, parar, blog, parar, el campo.
+for _ in range(4): a.type("\t")
+a.type("ana/notas\r"); check("clona un repositorio", a.wait("notas") and settle(lambda: os.path.exists(home + "/proyectos/notas/leeme")) and a.wait(home + "/proyectos/notas"), a.text())
+check("lo guardado sobrevive", settle(lambda: open(home + "/.pro-agent/projects").read().count("\n") == 3) and [r.split("\t")[2] for r in open(home + "/.pro-agent/projects").read().splitlines()] == ["on", "on", "off"], open(home + "/.pro-agent/projects").read())
+a.close(); server.terminate(); server.wait(); check("al parar el servidor no queda ninguno", settle(lambda: not agents()))
+server = hub(); check("al volver arrancan los que estaban", settle(lambda: len(agents()) == 2)); a = enter(100, 30); check("con su conversación", a.wait("en espera", 20), a.text())
+a.type("\r"); check("y se sigue", a.wait("sesión recuperada") and "eco: para la tienda" in a.text(), a.text())
+a.type("lento\r"); a.wait("¿Permitir bash?"); a.type("y"); a.wait("ejecutando bash"); a.type("\x1bp"); check("trabaja aunque no se mire", a.wait("trabajando"), a.text())
+a.type("\t\r"); check("parar lo cierra, con lo que hacía", a.wait("quitar de la lista") and settle(lambda: len(agents()) == 1 and not subprocess.run(["pgrep", "-fx", "sleep 30"], capture_output=True).stdout), a.text())
+_, headers, _ = ask("POST", "/login", "clave=%s\r\n" % new); cookie = {"Cookie": headers["Set-Cookie"].split(";")[0]}
+text = ask("GET", "/p/mi-tienda/", None, cookie)[2]; check("y una página que quedó abierta no lo arranca", "está parado" in text and len(agents()) == 1, text)
+a.type("\r"); check("quitar de la lista no borra nada", a.wait(lambda t: "mi-tienda" not in t) and os.path.isdir(shop), a.text())
+os.kill(int(agents()[0]), 9); check("si uno se cae, lo dice y lo demás sigue", a.wait("se ha cerrado") and server.poll() is None, a.text()); a.close()
+server.kill(); server.wait()
 
 server.kill(); model.kill()
 for folder in (home, away, work): shutil.rmtree(folder)

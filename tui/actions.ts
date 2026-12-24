@@ -19,6 +19,7 @@ import { callService, hasService, pluginPathOf, reapplyModel, servicesOf, switch
 import { startWorker, stopWorker, workerNames } from "./workers";
 import { subagentProgram } from "./subagent";
 import { addEntry } from "./state";
+import { later } from "./later";
 import { refreshSystem } from "./system";
 import { submitSoon } from "./agent";
 import { refreshPanel, syncPanels, showWindow, closeWindow } from "./panels";
@@ -35,7 +36,7 @@ function order(line: string): void {
 }
 
 // En la vuelta siguiente (por qué, en commands.ts).
-export function performSoon(records: string): void { setTimeout(() => { perform(records); }, 0); }
+export function performSoon(records: string): void { later(() => { perform(records); }); }
 export function perform(records: string): void {
   const parsed = parseTranscript(records);
   if (parsed.isOk() == false) return;

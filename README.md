@@ -86,7 +86,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`, `/plugin-create`).
 - Probado en Linux contra un servidor falso, no contra la API real.
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
-`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
+`agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `later.ts` (dejar algo para después sin perder qué pantalla lo pide), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
 sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `create/`, `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
@@ -127,29 +127,38 @@ option panel_git off        # no sale
 
 ## En un servidor
 
-`--serve` deja pro-agent en un equipo que está siempre encendido, como un VPS, y se usa desde
-los demás, por la web o desde el terminal. Todos ven la misma conversación, y el agente
-trabaja con los archivos **del servidor**.
+`pro-agent-server` deja pro-agent en un equipo que está siempre encendido, como un VPS, y se usa desde los
+demás, por la web o desde el terminal. El agente trabaja con los archivos **del servidor**.
 
 ```bash
-cd ~/mi-proyecto && pro-agent --serve --domain agente.ejemplo.com --continue   # en el servidor
-pro-agent --server-key                                                         # la clave para entrar
-pro-agent --connect https://agente.ejemplo.com                                 # en tu ordenador
+build/pro-agent-server --domain agente.ejemplo.com      # en el servidor
+build/pro-agent-server --key                            # la clave para entrar
+pro-agent --connect https://agente.ejemplo.com          # en tu ordenador; en el móvil, esa dirección
 ```
 
-- `./pro-agent-server` es lo mismo que `build/pro-agent --serve`.
+Se entra a la lista de proyectos. Cada uno es un pro-agent aparte, en su proceso, con su conversación: se arranca al
+abrirlo y sigue trabajando aunque te vayas o abras otro. La lista dice cómo está cada uno (en espera, trabajando, pide
+permiso, parado).
+
+- **Añadir**: una carpeta del servidor (`/ruta`, `~/ruta`), un repositorio que se clona (`usuario/repo` o una dirección
+  `https://`, `ssh://` o `git@`) o un nombre, y se crea la carpeta. Los nuevos van a `~/proyectos` (`--projects`).
+  Clonar no pregunta nada: para los privados, git tiene que tener ya su clave en el servidor.
+- `/projects` o `alt+p` vuelven a la lista (plugin `projects`). A uno se llega también directamente, por la web o con
+  `--connect`: `https://agente.ejemplo.com/p/tienda`.
+- **parar** lo cierra, con lo que estuviera haciendo; no vuelve a arrancar hasta que lo abras. **quitar de la lista** no
+  borra nada. Los que estaban en marcha vuelven a arrancar con el servidor y siguen su última sesión.
 - **Quien tenga la clave puede ejecutar órdenes en el servidor.** Se inventa la primera vez y se guarda en
-  `~/.pro-agent/keys`; `--new-server-key` la cambia y, al reiniciar, echa a todos. La web la pide al entrar y deja
-  una cookie de 30 días. `--connect` la pide la primera vez y la guarda en `~/.pro-agent/keys` de ese equipo. Diez
-  fallos en diez minutos desde una dirección la dejan esperando.
-- Los permisos se contestan desde cualquiera de las pantallas. Si te vas, lo que estaba haciendo sigue, y si pide
-  permiso espera a que vuelvas.
+  `~/.pro-agent/keys`; `--new-key` la cambia y, al reiniciar, echa a todos. La web la pide al entrar y deja una cookie
+  de 30 días. `--connect` la pide la primera vez y la guarda en `~/.pro-agent/keys` de ese equipo. Diez fallos en diez
+  minutos desde una dirección la dejan esperando.
+- Los permisos se contestan desde cualquiera de las pantallas; si no hay nadie, esperan.
 - ctrl+c y `/quit` cierran solo tu pantalla. Si se corta la red, `--connect` vuelve a conectar solo.
 - `--connect` es un programa aparte, `build/pro-agent-connect`: se puede copiar solo a un equipo que no tenga
   pro-agent.
 - Lo que depende del equipo es el del servidor: `/voice` graba su micrófono, `ctrl+v` mira su portapapeles y una
   cuenta que vuelva a `127.0.0.1` tras entrar vuelve a él. Las imágenes se adjuntan desde la web.
-- Un servidor lleva una carpeta y una conversación. Para otra, otro en otro puerto (`--port`).
+- Para una sola carpeta, sin lista, `cd carpeta && pro-agent --serve`, con las mismas `--port`, `--host` y `--domain`.
+  Su clave es la misma (`--server-key`, `--new-server-key`).
 
 No cifra lo que manda, así que solo escucha en direcciones privadas: `127.0.0.1` o, con `--host`, la de tu red o la
 de una red como Tailscale; en una pública no arranca. Para llegar desde internet, un proxy con HTTPS delante. Con
@@ -163,6 +172,9 @@ agente.ejemplo.com {
 
 `--domain` tiene que ser ese nombre: las peticiones que llegan con otro se rechazan. El puerto 4747 no se abre
 en el cortafuegos; solo el 80 y el 443.
+
+Módulos: `server/main.ts` (arranque), `projects.ts` (la lista, en `~/.pro-agent/projects`), `children.ts` (los procesos) y
+`pantalla.ts` (lo que se ve). Cada agente escucha solo en ese equipo, con una clave propia que le llega por su entrada.
 
 ## Modelos
 
