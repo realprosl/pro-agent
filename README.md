@@ -87,7 +87,7 @@ añadan los plugins (`/skill`, `/attach`, `/permissions`, `/plugin-create`).
 
 Módulos: `main.ts` (arranque), `app.ts` (reparto de la pantalla y atajos generales), `componentes/` (los sitios de la pantalla, y `pieza.ts`, que pone lo que dibujan los plugins), `pieces.ts` (qué se les cuenta y qué pueden pedir), `line_mode.ts` (por la entrada y la salida), `restart.ts` (el cambio de uno a otro), `ui.ts` (lo que comparten: lo escrito, el desplazamiento…), `wrap.ts` (ajuste de línea),
 `agent.ts` (bucle), `state.ts` (mensajes, historial y sesiones), `registry.ts` (plugins), `plugin_commands.ts` (`/plugin` y las órdenes de los plugins), `plugin_install.ts` (`/plugin install`), `proposal.ts` (los que propone el agente), `panels.ts` (paneles de los plugins), `buttons.ts` (sus botones), `shortcuts.ts` (los atajos de los plugins), `grid.ts` y `layout.ts` (la matriz de la pantalla; la pinta `componentes/rejilla.ts`), `callback.ts` (la vuelta del navegador), `later.ts` (dejar algo para después sin perder qué pantalla lo pide), `hooks.ts` (ganchos), `output.ts` (salidas largas), `subagent.ts` (lanza un agente encargado), `subagents.ts` (los que ha habido, para la barra), `headless.ts` (`-p`), `progress.ts` y `progress_format.ts` (`--progress`), `system.ts` (prompt del
-sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `create/`, `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
+sistema), `proc.ts` (procesos), `task.ts` y `task_format.ts` (cómo va una orden larga), `estilos.ts` (lo propio de cada pantalla). `sources.ts` entiende de dónde se instala algo. `outcome.ts` dice en qué ha quedado una petición y `web/api.ts` reparte la API entre los plugins. Fuera del núcleo, `vistas/` son los componentes con los que dibujan los plugins de la pantalla, y `create/`, `skills/`, `permissions/` y `search/` (los buscadores) son la lógica de esos plugins. Lo que cambia en pantalla va en señales de easy-tui, y solo se repinta el componente que las lee.
 
 En el borde del recuadro de escribir están el modelo y la carpeta de trabajo.
 
@@ -175,6 +175,46 @@ en el cortafuegos; solo el 80 y el 443.
 
 Módulos: `server/main.ts` (arranque), `projects.ts` (la lista, en `~/.pro-agent/projects`), `children.ts` (los procesos) y
 `pantalla.ts` (lo que se ve). Cada agente escucha solo en ese equipo, con una clave propia que le llega por su entrada.
+
+## API
+
+Con `pro-agent-server` (o `--serve`, o `--web`) otros programas pueden mandar tareas y consultar resultados. Va con la
+misma dirección y la misma clave, en la cabecera `Authorization: Bearer <clave>`. Es cosa del plugin `api`.
+
+```bash
+clave="$(build/pro-agent-server --key)"          # en el servidor; fuera, guárdala donde guardes las demás
+u=https://agente.ejemplo.com/p/tienda/api        # con --serve, https://agente.ejemplo.com/api
+pide() { curl -sS -H "Authorization: Bearer $clave" "$@"; }
+
+pide "$u/tasks?wait=600" -d '{"text": "pasa las pruebas y dime qué falla", "permissions": "deny"}'   # espera a que acabe
+pide "$u/tasks" -d '{"text": "actualiza el README", "new": true}'                                    # {"id": 7, "state": "running", …}
+pide -N "$u/tasks/7/events"                                                                          # lo que va haciendo
+```
+
+Lo de un proyecto, bajo `/p/<nombre>/api/`:
+
+| | |
+|---|---|
+| `POST tasks` | Manda una tarea: `text` y, si se quiere, `new` (`true`: en otra conversación) y `permissions` (`ask`, esperar a que alguien conteste, o `deny`, decir que no a todo lo que pregunte). También vale el texto tal cual |
+| `GET tasks` · `GET tasks/7` | Las últimas (`limit`, `state`) o una |
+| `GET tasks/7/events` | Un objeto por línea según ocurre: `text`, `tool` (`name`, `args`), `result`, `permission` y, al final, `end` con la tarea |
+| `DELETE tasks/7` | La cancela |
+| `GET status` | Cómo está el agente, y el permiso que pide |
+| `POST permission` | Lo contesta: `id`, el del permiso, y `answer`: `yes`, `no`, `session` o `project` |
+| `GET sessions` · `GET sessions/3` | El [historial](#historial): las últimas, las que llevan unas palabras (`q`) o una entera |
+
+Y en `/api/`, lo de todo el servidor: `sessions` y `tasks` de todos los proyectos (o `project=<nombre>`); `GET projects`,
+`POST projects` (`source`: lo mismo que se escribe en la lista), `DELETE projects/tienda` (no borra su carpeta) y
+`POST projects/tienda/start` o `stop`.
+
+- `state` es `queued`, `running`, `permission`, `done`, `failed` o `cancelled`; `answer`, lo que contestó, y `error`, por qué
+  falló. Con `wait=<segundos>` no se contesta hasta que acabe, pida un permiso o pase ese tiempo: 200 si ha acabado y 202
+  si no. Los errores son `{"error": "…"}`; los de la clave (403) y los de un proyecto parado (502), texto.
+- Una tarea es un mensaje más de la conversación del proyecto: se ve en las pantallas abiertas. Van de una en una, en
+  orden. Las que esperaban siguen al reiniciar; la que estaba a medias queda como `failed`.
+- Pedir algo a un proyecto lo arranca, salvo que lo hayas parado tú.
+- Se guardan en `~/.pro-agent/api.db`, solo para ti y con las claves tapadas al acabar.
+- **La clave de la API es la de entrar**: quien la tenga puede hacer de todo, también dar permisos.
 
 ## Modelos
 

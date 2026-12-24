@@ -2,6 +2,7 @@
 //
 //   hook:session.record      apunta cada registro según se guarda en la sesión
 //   command:history          /history: las de este proyecto; con palabras, busca en todas; usage, lo gastado
+//   api:sessions             lo mismo para otros programas; las de este proyecto, o todas con all=1
 //   boot:history             mete las que falten (worker:history-import, event:history-import)
 //
 // Va en ~/.pro-agent/history.db (history/store.ts), solo para su dueño y con las claves tapadas.
@@ -12,6 +13,8 @@ import { charStart, option, parseTranscript, record } from "../common";
 import { line } from "../views";
 import { realPath } from "../paths";
 import { Session, addRecord, matchOf, sessionFor, sessionsFolder, store } from "../history/store";
+import { sessionsApi } from "../history/api";
+import { Asked } from "../api/reply";
 import { importSessions } from "../history/import";
 
 let root: string = ".";
@@ -22,7 +25,7 @@ let lastOutput: number = 0;
 let told: boolean = false;
 
 @dlexport("plugin_info") function info(): string {
-  return "history\nhook:session.record,command:history,boot:history,worker:history-import,event:history-import\ncommand:history: busca y retoma sesiones";
+  return "history\nhook:session.record,command:history,boot:history,worker:history-import,event:history-import,api:sessions\ncommand:history: busca y retoma sesiones";
 }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
@@ -182,6 +185,11 @@ function command(text: string, session: string): Result<string> {
   if (service == "event:history-import") {
     if (payload.startsWith("line\n")) return ok(payload == "line\n0" ? "" : record("notice", "historial: " + payload.substring(5) + (payload == "line\n1" ? " sesión añadida" : " sesiones añadidas") + " (/history)"));
     return ok(payload.substring(5).trim().length > 0 ? record("error", payload.substring(5).trim()) : "");
+  }
+  if (service == "api:sessions") {
+    const made = store();
+    const asked: Asked = new Asked(payload);
+    return made.isOk() ? ok(sessionsApi(made.value(), asked, asked.param("all") == "1" ? "" : folderHere())) : err<string>(made.error());
   }
   const parsed = parseTranscript(payload);
   if (parsed.isOk() == false) return err<string>(parsed.error());

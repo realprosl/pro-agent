@@ -7,6 +7,7 @@
 import { serve } from "easy-ui/html";
 import { Remota } from "../tui/app";
 import { projectPath } from "../tui/ui";
+import { answerApi } from "./api";
 import { Pagina } from "./app";
 import { estilo } from "./estilo";
 
@@ -19,7 +20,7 @@ export function startWeb(port: number): Result<string, string> {
   const tries: number = port > 0 ? 1 : 20;
   let problem: string = "";
   for (let i = 0; i < tries; i++) {
-    const url = serve(Pagina, { port: (port > 0 ? port : firstPort) + i, title: `pro-agent · ${projectPath()}`, css: estilo });
+    const url = serve(Pagina, { port: (port > 0 ? port : firstPort) + i, title: `pro-agent · ${projectPath()}`, css: estilo, api: answerApi });
     if (url.isOk()) { address = url.value(); return ok(address); }
     problem = url.error();
   }
@@ -30,7 +31,7 @@ export function startWeb(port: number): Result<string, string> {
 export function startBehind(key: string): Result<number, string> {
   let problem: string = "";
   for (let port = firstPort + 100; port < firstPort + 400; port++) {
-    const url = serve(Pagina, { port: port, token: key, login: true, terminal: Remota, title: `pro-agent · ${projectPath()}`, css: estilo });
+    const url = serve(Pagina, { port: port, token: key, login: true, terminal: Remota, title: `pro-agent · ${projectPath()}`, css: estilo, api: answerApi });
     if (url.isOk()) return ok(port);
     problem = url.error();
   }
@@ -40,7 +41,7 @@ export function startBehind(key: string): Result<number, string> {
 /** El servidor. `domain` es el nombre con el que se llega desde fuera, si hay delante un proxy. */
 export function startServer(host: string, port: number, domain: string, key: string): Result<string, string> {
   const at: number = port > 0 ? port : firstPort;
-  const url = serve(Pagina, { port: at, host: host, hosts: domain.length > 0 ? [domain] : [], token: key, login: true, terminal: Remota, title: "pro-agent", css: estilo });
+  const url = serve(Pagina, { port: at, host: host, hosts: domain.length > 0 ? [domain] : [], token: key, login: true, terminal: Remota, title: "pro-agent", css: estilo, api: answerApi });
   if (url.isOk() == false) return url;
   return ok(domain.length > 0 ? "https://" + domain + "/" : url.value());
 }
