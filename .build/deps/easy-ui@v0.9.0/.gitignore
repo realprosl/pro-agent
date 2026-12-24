@@ -1,0 +1,5 @@
+.build/
+build/
+.estatic-cache/
+.estatic-build/
+node_modules/

@@ -1,0 +1,92 @@
+name: Version bump on merge
+
+# Cada PR fusionada en main publica una versión nueva de la librería, como en
+# estatic_ts: +1 minor (vX.Y.Z -> vX.(Y+1).0). En las librerías de Estatic la
+# versión es solo la etiqueta (etsc install <url> toma la última vX.Y.Z), así
+# que no hay commit de versión: se crea una etiqueta anotada sobre el commit
+# de fusión. La primera fusión, sin etiquetas previas, publica v0.1.0.
+#
+# - Idempotente: la etiqueta lleva el trailer "Version-Bump-Source-PR: #N"; si
+#   esa PR ya tiene etiqueta, no se vuelve a crear.
+# - Nunca sobrescribe una etiqueta existente.
+# - Serializado (concurrency) y con reintentos: si otra fusión publica antes la
+#   misma versión, recalcula sobre las etiquetas nuevas.
+# - Un push con GITHUB_TOKEN no dispara otros workflows, así que no hay bucles.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-bump-main
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_PR: ${{ github.event.pull_request.number }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Tag the new version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for attempt in 1 2 3 4 5; do
+            git fetch --force --tags origin main
+
+            # ¿Esta PR ya tiene su etiqueta? (p. ej. una ejecución repetida)
+            done_tag=""
+            for t in $(git tag -l 'v*'); do
+              if git tag -l --format='%(contents)' "$t" \
+                  | grep -qxF "Version-Bump-Source-PR: #$SOURCE_PR"; then
+                done_tag="$t"; break
+              fi
+            done
+            if [ -n "$done_tag" ]; then
+              echo "PR #$SOURCE_PR ya tiene su etiqueta $done_tag." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            # Última versión publicada (solo etiquetas vX.Y.Z).
+            latest="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            if [ -z "$latest" ]; then latest="v0.0.0"; fi
+            IFS=. read -r major minor _patch <<< "${latest#v}"
+            tag="v${major}.$((minor + 1)).0"
+
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "::error::La etiqueta $tag ya existe. No se sobrescribe."
+              exit 1
+            fi
+
+            git tag -a "$tag" "$MERGE_SHA" \
+              -m "easy-ui $tag" \
+              -m "Version-Bump-Source-PR: #$SOURCE_PR"
+
+            if git push origin "refs/tags/$tag"; then
+              echo "PR #$SOURCE_PR → $tag ($latest → $tag)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            # Otra ejecución publicó $tag antes: se descarta y se recalcula.
+            git tag -d "$tag"
+            echo "La etiqueta $tag ya existe en el remoto; reintento $attempt"
+            sleep $((attempt * 5))
+          done
+          echo "::error::No se pudo publicar la etiqueta de versión"
+          exit 1
