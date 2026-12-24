@@ -11,7 +11,7 @@ import { options } from "../choice";
 import { Panel, Room, layoutGrid, panels } from "../panels";
 import { hasService, pluginsVersion } from "../registry";
 import { sidebar, subagents } from "../subagents";
-import { hasTerminal, scroll } from "../ui";
+import { hasTerminal, scroll, terminals } from "../ui";
 import { celda, enWeb } from "../estilos";
 import { Abajo } from "./abajo";
 import { Agentes } from "./barra";
@@ -24,18 +24,25 @@ const gap: number = 1;
 // El sitio de las preguntas si la entrada no está en la matriz: nunca se quedan sin enseñar.
 const asker: string = "?";
 
-// Lo que ocupó cada cosa la última vez que se pintó: "ancho nombre=n" y "alto nombre=n".
+// Lo que ocupó cada cosa la última vez que se pintó: "120x40 ancho nombre=n" y "120x40 alto nombre=n". Puede haber
+// terminales de varios tamaños a la vez: cada uno mira lo del suyo.
 const measured = signal<string>("");
 let sent: string = "";
 function lastSize(what: string, fallback: number): number {
-  for (const one of measured.get().split("\n")) { if (one.startsWith(what + "=")) return parseInt(one.substring(what.length + 1)); }
+  const [columns, rows] = useScreenSize();
+  const name: string = `${columns}x${rows} ${what}=`;
+  for (const one of measured.get().split("\n")) { if (one.startsWith(name)) return parseInt(one.substring(name.length)); }
   return fallback;
 }
 // Se llama al pintar, y ahí no se puede cambiar lo que se está pintando: después.
-function remember(sizes: string): void {
-  if (sizes == sent) return;
-  sent = sizes;
-  setTimeout(() => { measured.set(sizes); }, 0);
+function remember(screen: string, sizes: string[]): void {
+  const others: string[] = sent.split("\n").filter((one: string): boolean => one.length > 0 && one.startsWith(screen + " ") == false);
+  const mine: string[] = sizes.map((one: string): string => screen + " " + one);
+  // Los de tamaños que ya no hay se van olvidando.
+  const all: string = [...others.slice(-100), ...mine].join("\n");
+  if (mine.join("\n") == sent.split("\n").filter((one: string): boolean => one.startsWith(screen + " ")).join("\n")) return;
+  sent = all;
+  setTimeout(() => { measured.set(all); }, 0);
 }
 
 function placeOf(name: string): string { return name == asker ? "view:input" : partOf(name); }
@@ -111,7 +118,7 @@ function usePanelRooms(whole: Grid, grid: Grid, columns: number, screen: number,
   // Un panel tiene un solo tamaño: si está el terminal, manda el suyo.
   const mine: boolean = enWeb() == false || hasTerminal() == false;
   useEffect(() => { if (mine) layoutGrid(names, rooms, { width: Math.min(80, columns - 10), height: Math.min(30, screen - 8) }); },
-    [`${columns}x${screen}`, ...names, ...rooms.map((r: Room): string => `${r.width}x${r.height}`), ...panels.get().map((p: Panel): string => `${p.id}`)]);
+    [`${mine} ${terminals.get()}`, `${columns}x${screen}`, ...names, ...rooms.map((r: Room): string => `${r.width}x${r.height}`), ...panels.get().map((p: Panel): string => `${p.id}`)]);
 }
 
 function Sitio(part: string, width: number, height: number, natural: boolean, right: boolean): View {
@@ -136,7 +143,7 @@ function Pintada(grid: Grid, widths: number[], columns: number, height: number, 
     const lines: string[][] = areas.map((a: Area, i: number): string[] => painted(self.children[i]).lines);
     const needs: number[] = lines.map((one: string[]): number => one.length);
     const heights: number[] = measure(grid.rows, naturals(grid.rows, areas.map((a: Area): number => a.row), areas.map((a: Area): number => a.rows), needs, 0), height, 1);
-    remember(areas.map((a: Area, i: number): string => `alto ${a.name}=${spanOf(heights, a.row, a.rows, 0)}` + (natural[i] ? `\nancho ${a.name}=${painted(self.children[i]).width}` : "")).join("\n"));
+    remember(`${columns}x${height}`, areas.flatMap((a: Area, i: number): string[] => [`alto ${a.name}=${spanOf(heights, a.row, a.rows, 0)}`, ...(natural[i] ? [`ancho ${a.name}=${painted(self.children[i]).width}`] : [])]));
     let out: string[] = [];
     for (let y = 0; y < height; y++) out.push("");
     // De izquierda a derecha; lo que falte hasta cada una son espacios.

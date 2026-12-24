@@ -1,5 +1,6 @@
 // Órdenes "/" que tratan con plugins: lo que hace /plugin y las que ofrecen ellos
 // (servicios "command:<nombre>").
+import { activeRoot } from "easy-ui/lib/core/component";
 import { spawnSync } from "estatic:child_process";
 import { parseInt } from "estatic:number";
 import { exit } from "easy-ui/ui";
@@ -131,6 +132,10 @@ function step(name: string, payload: string): void {
 //
 // y los registros de actions.ts.
 
+// Con --serve, lo que no viene de ninguna pantalla (un mensaje de WhatsApp, un proceso) no lo apaga.
+let serving: boolean = false;
+export function setServing(): void { serving = true; }
+
 // Abre la versión web y devuelve su dirección. La pone main.ts.
 let openWeb: () => Result<string, string> = (): Result<string, string> => err<string>("no hay versión web");
 export function setWeb(open: () => Result<string, string>): void { openWeb = open; }
@@ -155,7 +160,7 @@ export function runOrders(records: string): void {
   const kinds: string[] = parsed.value().roles;
   for (let i = 0; i < kinds.length; i++) {
     const kind: string = kinds[i];
-    if (kind == "quit") exit();
+    if (kind == "quit") { if (serving && activeRoot().id == 0) addEntry("info", "el servidor no se apaga desde un plugin"); else exit(); }
     else if (kind == "web") web();
     else if (kind == "model") model(values[i]);
     else if (kind == "new") reset();

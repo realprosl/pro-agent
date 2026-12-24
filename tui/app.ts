@@ -1,5 +1,5 @@
 // El componente raíz: reparte la pantalla y sus atajos generales.
-import { View, component, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
+import { View, component, useEffect, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
 import { Marco } from "./componentes/marco";
 import { Conversacion } from "./componentes/conversacion";
 import { Abajo } from "./componentes/abajo";
@@ -16,7 +16,7 @@ import { closeSuggestions } from "./completion";
 import { choosing, cancelChoice } from "./choice";
 import { Shortcut, pluginKeys, shortcuts } from "./registry";
 import { pressShortcut } from "./shortcuts";
-import { scroll, expanded } from "./ui";
+import { scroll, expanded, terminals } from "./ui";
 import { gridAt } from "./layout";
 import { sidebar, useMainWidth } from "./subagents";
 
@@ -34,11 +34,18 @@ export function useAtajos(): void {
   for (const key of shortcuts().map((s: Shortcut): string => s.key)) useKey(key, () => { pressShortcut(key); });
 }
 
+// El terminal de este equipo: al salir se acaba pro-agent.
 export function App(): View {
+  useUnmount(() => { cancelProcess(); stopWorkers(); });
+  return component("pantalla", Pantalla);
+}
+
+function Pantalla(): View {
   const [columns, height] = useScreenSize();
   const width: number = useMainWidth();
   const page: number = Math.max(1, height - 8);
-  useUnmount(() => { cancelProcess(); stopWorkers(); });
+  useEffect(() => { terminals.set(terminals.peek() + 1); }, []);
+  useUnmount(() => { terminals.set(terminals.peek() - 1); });
   useAtajos();
   useKey("pageup", () => { scroll.set(scroll.peek() + page); });
   useKey("pagedown", () => { scroll.set(Math.max(0, scroll.peek() - page)); });
@@ -60,3 +67,6 @@ export function App(): View {
       component("subagentes", BarraLateral)),
     component("ventana", Ventana));
 }
+
+// Uno de otro equipo (--connect): si se va, el agente sigue con lo suyo.
+export function Remota(): View { return component("pantalla", Pantalla); }

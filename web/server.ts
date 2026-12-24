@@ -1,7 +1,11 @@
 // Abre pro-agent en el navegador: "pro-agent --web", o "/web" desde el terminal, que sigue abierto
 // y enseña lo mismo. La página maneja el agente, con todo lo que él puede hacer: easy-ui escucha
 // solo en este equipo y pide la clave que va en la dirección.
+//
+// "pro-agent --serve" es para usarlo desde otros equipos: la clave es siempre la misma y se escribe
+// al entrar, y además del navegador admite terminales (--connect).
 import { serve } from "easy-ui/html";
+import { Remota } from "../tui/app";
 import { projectPath } from "../tui/ui";
 import { Pagina } from "./app";
 import { estilo } from "./estilo";
@@ -20,4 +24,12 @@ export function startWeb(port: number): Result<string, string> {
     problem = url.error();
   }
   return err<string>(problem);
+}
+
+/** El servidor. `domain` es el nombre con el que se llega desde fuera, si hay delante un proxy. */
+export function startServer(host: string, port: number, domain: string, key: string): Result<string, string> {
+  const at: number = port > 0 ? port : firstPort;
+  const url = serve(Pagina, { port: at, host: host, hosts: domain.length > 0 ? [domain] : [], token: key, login: true, terminal: Remota, title: "pro-agent", css: estilo });
+  if (url.isOk() == false) return url;
+  return ok(domain.length > 0 ? "https://" + domain + "/" : url.value());
 }

@@ -6,7 +6,7 @@ import { performSoon } from "../actions";
 import { clase, enWeb } from "../estilos";
 import { Transcript } from "../../common";
 import { Html, Piezas, readPieces } from "./pieza";
-import { hasTerminal } from "../ui";
+import { hasTerminal, terminals } from "../ui";
 import { Panel, panels, layoutPanels, windowPanels, closeWindow, typeInWindow, pressInWindow, windowHtml } from "../panels";
 import { barWidth, subagents, useMainWidth } from "../subagents";
 
@@ -56,7 +56,7 @@ function Contenido(panel: Panel): View {
 // Reparte el sitio cuando cambia algo de lo que depende. No pinta nada. Un panel tiene un solo
 // tamaño: si está el terminal, manda el suyo.
 export function Reparto(): View {
-  if (enWeb() && hasTerminal()) return Empty();
+  const mine: boolean = enWeb() == false || hasTerminal() == false;
   const [columns, rows] = useScreenSize();
   const main: number = useMainWidth();
   const bar: number = barWidth(columns);
@@ -66,7 +66,7 @@ export function Reparto(): View {
   const half: number = subagents.get().length > 0 ? Math.floor(rows / 2) : rows;
   const right: number = Math.floor(half / beside) - 2;
   const bottom: number = rows < 20 ? 0 : Math.min(10, Math.floor(rows / 4));
-  useEffect(() => { layoutPanels(bar - 4, right, main - 4, bottom, Math.min(80, columns - 10), Math.min(30, rows - 8)); },
-    [`${columns}x${rows}`, `${bar}`, `${right}`, `${main}`, `${bottom}`, ...all.map((p: Panel): string => `${p.id}`)]);
+  useEffect(() => { if (mine) layoutPanels(bar - 4, right, main - 4, bottom, Math.min(80, columns - 10), Math.min(30, rows - 8)); },
+    [`${mine} ${terminals.get()}`, `${columns}x${rows}`, `${bar}`, `${right}`, `${main}`, `${bottom}`, ...all.map((p: Panel): string => `${p.id}`)]);
   return Empty();
 }
