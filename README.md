@@ -125,6 +125,45 @@ option panel_git bottom     # encima del recuadro de escribir
 option panel_git off        # no sale
 ```
 
+## En un servidor
+
+`--serve` deja pro-agent en un equipo que está siempre encendido, como un VPS, y se usa desde
+los demás, por la web o desde el terminal. Todos ven la misma conversación, y el agente
+trabaja con los archivos **del servidor**.
+
+```bash
+cd ~/mi-proyecto && pro-agent --serve --domain agente.ejemplo.com --continue   # en el servidor
+pro-agent --server-key                                                         # la clave para entrar
+pro-agent --connect https://agente.ejemplo.com                                 # en tu ordenador
+```
+
+- `./pro-agent-server` es lo mismo que `build/pro-agent --serve`.
+- **Quien tenga la clave puede ejecutar órdenes en el servidor.** Se inventa la primera vez y se guarda en
+  `~/.pro-agent/keys`; `--new-server-key` la cambia y, al reiniciar, echa a todos. La web la pide al entrar y deja
+  una cookie de 30 días. `--connect` la pide la primera vez y la guarda en `~/.pro-agent/keys` de ese equipo. Diez
+  fallos en diez minutos desde una dirección la dejan esperando.
+- Los permisos se contestan desde cualquiera de las pantallas. Si te vas, lo que estaba haciendo sigue, y si pide
+  permiso espera a que vuelvas.
+- ctrl+c y `/quit` cierran solo tu pantalla. Si se corta la red, `--connect` vuelve a conectar solo.
+- `--connect` es un programa aparte, `build/pro-agent-connect`: se puede copiar solo a un equipo que no tenga
+  pro-agent.
+- Lo que depende del equipo es el del servidor: `/voice` graba su micrófono, `ctrl+v` mira su portapapeles y una
+  cuenta que vuelva a `127.0.0.1` tras entrar vuelve a él. Las imágenes se adjuntan desde la web.
+- Un servidor lleva una carpeta y una conversación. Para otra, otro en otro puerto (`--port`).
+
+No cifra lo que manda, así que solo escucha en direcciones privadas: `127.0.0.1` o, con `--host`, la de tu red o la
+de una red como Tailscale; en una pública no arranca. Para llegar desde internet, un proxy con HTTPS delante. Con
+[Caddy](https://caddyserver.com), que saca él solo el certificado, basta este `/etc/caddy/Caddyfile`:
+
+```
+agente.ejemplo.com {
+	reverse_proxy 127.0.0.1:4747
+}
+```
+
+`--domain` tiene que ser ese nombre: las peticiones que llegan con otro se rechazan. El puerto 4747 no se abre
+en el cortafuegos; solo el 80 y el 443.
+
 ## Modelos
 
 Para elegir uno de la lista de un proveedor: `/model`, `más…`, el proveedor y el modelo. Se guarda solo y se empieza a usar.

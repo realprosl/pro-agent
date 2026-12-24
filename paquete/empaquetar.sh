@@ -20,7 +20,7 @@ tar -c --exclude=.git .build/deps | tar -x -C "$out"
 # Lo compilado: los plugins de ahora, no los que quedaran de antes en build/.
 libs=()
 for src in plugins/*.ts; do libs+=("build/lib$(basename "${src%.ts}").so"); done
-programs=(build/pro-agent build/whatsapp-bridge)
+programs=(build/pro-agent build/whatsapp-bridge build/pro-agent-connect)
 for file in "${libs[@]}" "${programs[@]}"; do
   [ -f "$file" ] || { echo "falta $file: no se ha compilado" >&2; exit 1; }
   install -m 755 "$file" "$out/$file"

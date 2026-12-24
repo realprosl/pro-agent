@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compila los plugins (plugins/*.ts, solo código Estatic) a librerías dinámicas en build/.
 # Cada plugin es una librería de Estatic: etsc build --shared.
-# Uso: ./build.sh [--release] [plugin.ts ...]      (sin plugins, todos y bridge/main.ts; --release, todos optimizados)
+# Uso: ./build.sh [--release] [plugin.ts ...]      (sin plugins, todos, bridge/main.ts y connect/main.ts; --release, todos optimizados)
 set -euo pipefail
 all=; [ "${1:-}" != --release ] || { all=--release; shift; }
 cd "$(cd "$(dirname "$0")" && pwd)"
@@ -11,12 +11,18 @@ mkdir -p build
 # cualquiera de sus dos nombres.
 easy="$(sed -n 's/.*"easy-ui": "\([^"]*\)".*/\1/p' estatic.config.json | head -1)"
 whatsapp="$(sed -n 's/.*"whatsapp": "\([^"]*\)".*/\1/p' estatic.config.json | head -1)"
-files=("$@"); [ ${#files[@]} -gt 0 ] || files=(plugins/*.ts bridge/main.ts)
+files=("$@"); [ ${#files[@]} -gt 0 ] || files=(plugins/*.ts bridge/main.ts connect/main.ts)
 for src in "${files[@]}"; do
   # El proceso que habla con WhatsApp va aparte, junto a pro-agent.
   if [ "$src" = bridge/main.ts ]; then
     etsc build "$src" --release --alias whatsapp "$whatsapp" --binary build/whatsapp-bridge --no-progress >/dev/null
     echo "programa: build/whatsapp-bridge"
+    continue
+  fi
+  # El que enseña en este terminal un pro-agent de otro equipo.
+  if [ "$src" = connect/main.ts ]; then
+    etsc build "$src" --release --alias easy-ui "$easy" --binary build/pro-agent-connect --no-progress >/dev/null
+    echo "programa: build/pro-agent-connect"
     continue
   fi
   name="$(basename "${src%.ts}")"

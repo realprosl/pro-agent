@@ -44,5 +44,6 @@ etsc build tests/unit_seguridad.ts --binary "$work/unit_seguridad" --no-progress
 python3 -I "$here/tests/crear_test.py" || failures=$((failures + 1))
 WORLD="$deps/tests/world.mjs" BUILD="$work" node --test tests/whatsapp.test.mjs || failures=$((failures + 1))
 HOLA="$work" python3 -I "$here/tests/tui_test.py" || failures=$((failures + 1))
+python3 -I "$here/tests/servidor_test.py" || failures=$((failures + 1))
 
 [ "$failures" -eq 0 ] && echo "todo bien" || { echo "$failures fallo(s)"; exit 1; }

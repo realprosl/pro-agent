@@ -100,9 +100,9 @@ jobs:
             etsc build --release --no-progress
             mv build/pro-agent listo/
           else
-            mapfile -t files < <(printf '%s\n' plugins/*.ts bridge/main.ts | awk -v parte="$PARTE" 'NR % 6 == parte')
+            mapfile -t files < <(printf '%s\n' plugins/*.ts bridge/main.ts connect/main.ts | awk -v parte="$PARTE" 'NR % 6 == parte')
             if [ ${#files[@]} -gt 0 ]; then ./build.sh --release "${files[@]}"; fi
-            find build -maxdepth 1 -type f \( -name '*.so' -o -name whatsapp-bridge \) -exec mv -t listo {} +
+            find build -maxdepth 1 -type f \( -name '*.so' -o -name whatsapp-bridge -o -name pro-agent-connect \) -exec mv -t listo {} +
           fi
           ls -l listo
 

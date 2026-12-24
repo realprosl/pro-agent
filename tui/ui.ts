@@ -14,10 +14,10 @@ export const activity = signal<string>("");
 /** Salida completa de las herramientas. */
 export const expanded = signal<boolean>(false);
 
-/** Si además de la web está el terminal. */
-let terminal: boolean = false;
-export function useTerminal(): void { terminal = true; }
-export function hasTerminal(): boolean { return terminal; }
+/** Los terminales que hay: el de este equipo y los que se conectan desde otros. */
+export const terminals = signal<number>(0);
+/** Si además de la web hay algún terminal. Suscribe a quien lo lee. */
+export function hasTerminal(): boolean { return terminals.get() > 0; }
 
 /** La carpeta de trabajo, como se enseña ("~/proyectos/tienda"). */
 let project: string = "";

@@ -2,6 +2,8 @@
 //
 //   pro-agent [--config ruta.conf] [--continue] [--yes]
 //   pro-agent --web [--port n]                        en el navegador, sin terminal
+//   pro-agent --serve [--host h] [--domain d]         para usarlo desde otros equipos
+//   pro-agent --connect https://mi.servidor          la pantalla de ese, en este terminal
 //   … | pro-agent | …                               sin conversación ni entrada (ver line_mode.ts)
 //   pro-agent -p "petición" [--json] [--progress]     responde y sale (ver headless.ts)
 import { mount, setTheme, darkTheme, Theme, Color } from "easy-ui/tui";
@@ -13,12 +15,13 @@ import { readFileSync, existsSync } from "estatic:fs";
 import { dirname } from "estatic:path";
 import terminal from "estatic:terminal";
 import { App } from "./app";
-import { startWeb } from "../web/server";
+import { startServer, startWeb } from "../web/server";
+import { hostProblem, serverKey } from "../web/access";
 import { closeOrphans, fact } from "./pieces";
 import { startLines as readLines, tickLines } from "./line_mode";
-import { restart } from "./restart";
-import { setProject, useTerminal } from "./ui";
-import { resumeCallback, setWeb } from "./plugin_commands";
+import { become, restart } from "./restart";
+import { setProject } from "./ui";
+import { resumeCallback, setServing, setWeb } from "./plugin_commands";
 import { bootPlugins, doTurns, setRunner } from "./actions";
 import { runCommand } from "./commands";
 import { loadLayout, misplaced } from "./layout";
@@ -60,6 +63,12 @@ let rules: string = "";
 let worker: string[] = [];
 let web: boolean = false;
 let port: number = 0;
+let serving: boolean = false;
+let host: string = "127.0.0.1";
+let domain: string = "";
+let remote: string = "";
+let showKey: boolean = false;
+let freshKey: boolean = false;
 let webOpen: boolean = false;
 let listPlugins: boolean = false;
 let switched: string[] = [];
@@ -76,6 +85,11 @@ const usage: string = `uso: pro-agent [opciones]
   --yes                 no pregunta nada
   --web                 en el navegador en vez de en el terminal (desde él, /web)
   --port n              en qué puerto (4747, o el siguiente que esté libre)
+  --serve               para usarlo desde otros equipos, por la web o con --connect; pide una clave
+  --host dirección      con --serve, dónde escucha (127.0.0.1)
+  --domain nombre       con --serve, el nombre con el que se llega desde fuera, por HTTPS
+  --server-key          enseña la clave de --serve y sale; --new-server-key la cambia y echa a todos
+  --connect dirección   usa en este terminal el pro-agent de un servidor
   --json                con -p, la respuesta en JSON (result, error y tokens)
   --progress            con -p, enseña también lo que va haciendo (razonamiento, herramientas
                         y resultados); con --json, un objeto por línea y el último es la respuesta
@@ -87,6 +101,12 @@ for (let i = 1; i < argumentCount(); i++) {
   else if (arg == "--yes") yes = true;
   else if (arg == "--json") asJson = true;
   else if (arg == "--web") web = true;
+  else if (arg == "--serve") { web = true; serving = true; }
+  else if (arg == "--host" && i + 1 < argumentCount()) { i++; host = argument(i); }
+  else if (arg == "--domain" && i + 1 < argumentCount()) { i++; domain = argument(i); }
+  else if (arg == "--connect" && i + 1 < argumentCount()) { i++; remote = argument(i); }
+  else if (arg == "--server-key") showKey = true;
+  else if (arg == "--new-server-key") { showKey = true; freshKey = true; }
   else if (arg == "--port" && i + 1 < argumentCount()) { i++; port = parseInt(argument(i)); }
   else if (arg == "--progress") progress = true;
   else if (arg == "--no-session") stopSaving();
@@ -102,6 +122,23 @@ for (let i = 1; i < argumentCount(); i++) {
     print(usage);
     exitProcess(arg == "--help" || arg == "-h" ? 0 : 2);
   }
+}
+if (remote.length > 0) {
+  // Es otro programa, que está junto a este.
+  become(shell("echo \"$(dirname \"$(readlink /proc/$PPID/exe 2>/dev/null || realpath \"$(command -v \"$1\")\")\")/pro-agent-connect\"", argument(0)), "pro-agent-connect\n" + remote);
+  fail("falta build/pro-agent-connect: ./build.sh connect/main.ts");
+}
+if (showKey) {
+  const key: string = serverKey(freshKey);
+  if (key.length == 0) fail("no se puede guardar la clave en ~/.pro-agent/keys");
+  print(key);
+  if (freshKey) printError("Reinicia el servidor para que valga.");
+  exitProcess(0);
+}
+if (serving) {
+  if (domain.includes("/") || domain.includes(" ")) fail("--domain es solo el nombre, p. ej. agente.ejemplo.com");
+  const why: string = hostProblem(host);
+  if (why.length > 0) fail(why);
 }
 // Por defecto, el tui.conf de pro-agent (junto a build/). Nunca uno de la carpeta
 // de trabajo: un .conf carga código nativo.
@@ -219,7 +256,15 @@ else {
     // Se ha quitado lo último que se veía, o se ha vuelto a poner.
     if (web == false && phase.peek() == "idle" && lines == hasScreen() && webOpen == false && (lines == false || terminal.isTTY())) restart(program, sessionPath().length > 0, chosenModels());
   }, 50);
-  if (web) {
+  if (serving) {
+    setServing();
+    const key: string = serverKey(false);
+    if (key.length == 0) fail("no se puede guardar la clave en ~/.pro-agent/keys");
+    const url = startServer(host, port, domain, key);
+    if (url.isOk() == false) fail(url.error());
+    // La clave no sale aquí: lo que escribe un servicio se queda en el registro del sistema.
+    print("pro-agent está en " + url.value() + "\nPor la web, o con pro-agent --connect " + url.value() + "\nLa clave para entrar la enseña pro-agent --server-key. Quien la tenga puede ejecutar órdenes en este equipo.");
+  } else if (web) {
     const url = startWeb(port);
     if (url.isOk() == false) fail(url.error());
     print("pro-agent está en " + url.value() + "\nctrl+c lo cierra. Quien tenga esa dirección puede ejecutar órdenes en este equipo.");
@@ -228,7 +273,6 @@ else {
     readLines();
     setWeb((): Result<string, string> => { webOpen = true; return startWeb(port); });
   } else {
-    useTerminal();
     setWeb((): Result<string, string> => { webOpen = true; return startWeb(port); });
     mount(App);
   }

@@ -7,7 +7,7 @@ import { leaveScreen } from "easy-ui/lib/tui/screen";
 @cppgen function native(text: string): string { return text }
 
 // `words`, una por línea; la primera es el nombre con el que se ve.
-function become(program: string, words: string): void {
+export function become(program: string, words: string): void {
   native("std::string all(words); std::string path(program); std::vector<std::string> parts; std::size_t from = 0; for (;;) { const auto at = all.find('\\n', from); parts.push_back(all.substr(from, at == std::string::npos ? at : at - from)); if (at == std::string::npos) break; from = at + 1; } std::vector<char*> argv; for (auto& part : parts) argv.push_back(part.data()); argv.push_back(nullptr); ::execv(path.c_str(), argv.data());");
 }
 
