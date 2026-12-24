@@ -405,13 +405,22 @@ def idle():
         wait(fd, s, "\0", 0.15)
         # La línea de estado, no la del inicio. Con la barra abierta puede haber cajas en cualquier línea.
         if not re.search("(?<!envía )· esc cancela", s.text()): return
+def clear():
+    """Limpia, y comprueba que lo ha hecho: «guion acabado» se ve un poco antes de que el agente quede libre,
+    y con una orden rechazada la espera siguiente encontraría el texto de la petición anterior."""
+    end = time.time() + 20
+    while time.time() < end:
+        idle(); send(fd, "/clear\r"); limit = time.time() + 3
+        while time.time() < limit:
+            wait(fd, s, "\0", 0.1)
+            if "guion acabado" not in s.text() and "/clear" not in s.text(): idle(); return
 def script(*steps): return "guion " + json.dumps(steps, ensure_ascii=False)
 def ask(text, seconds=10):
     """Envía un guion y espera a que acabe; devuelve los resultados de sus herramientas."""
     send(fd, text + "\r")
     found = wait(fd, s, "guion acabado", seconds)
     out = ["", ""] + results(text)[-len(json.loads(text[6:])):] if found else []
-    if found: idle(); send(fd, "/clear\r"); idle()
+    if found: clear()
     return out
 put(work + "/src/a.ts", "const aguja = 1;\n" + "x" * 900 + " aguja\n")
 put(work + "/src/hondo/b.tsx", "Aguja aparte\n"); put(work + "/.env", "CLAVE=aguja\n"); put(work + "/-raro.txt", "aguja con guion\n")
@@ -455,13 +464,13 @@ check("la siguiente parecida no pregunta", ask(touch("dos.txt")) != [] and os.pa
 send(fd, script(["bash", {"command": "touch tres.txt > fuera.txt"}]) + "\r")
 check("lo que no se puede comprobar no se recuerda", wait(fd, s, "¿Permitir bash?") and "siempre" not in s.text() and "no se puede comprobar" in s.text(), s)
 send(fd, "a"); time.sleep(0.4); check("ni con la tecla", not os.path.exists(work + "/tres.txt"), s)
-send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, "n"); wait(fd, s, "guion acabado"); clear()
 send(fd, script(["bash", {"command": "git push origin main"}]) + "\r")
 check("una regla ask pregunta y dice por qué", wait(fd, s, "lo pide la regla ask bash(git push:*)"), s)
-send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, "n"); wait(fd, s, "guion acabado"); clear()
 send(fd, script(["write", {"path": ".git/hooks/x", "content": "x"}]) + "\r")
 check("escribir en .git siempre pregunta", wait(fd, s, "ficheros internos de git"), s)
-send(fd, "n"); wait(fd, s, "guion acabado"); idle(); send(fd, "/clear\r")
+send(fd, "n"); wait(fd, s, "guion acabado"); clear()
 send(fd, script(["bash", {"command": "mkdir carpeta"}]) + "\r"); wait(fd, s, "¿Permitir bash?"); send(fd, "p"); wait(fd, s, "guion acabado"); idle()
 send(fd, "/permissions\r"); check("/permissions las enseña", wait(fd, s, "allow bash(mkdir:*)") and "deny read(.env)" in s.text(), s)
 close(pid, fd)
@@ -759,9 +768,10 @@ send(fd, "/models add otro model=fake-2 url=%s key=OTRA_CLAVE context=5000\r" % 
 send(fd, "/models add sinclave model=fake-3 url=%s key=NO_ESTA\r" % url); check("avisa si falta la variable", wait(fd, s, "Ojo: falta la variable"), s)
 send(fd, "/models add malo model=x url=%s key=sk-1234\r" % url); check("no admite una clave en vez de su variable", wait(fd, s, "no la clave") and "sk-1234" not in open(home + "/.pro-agent/models").read(), s)
 send(fd, "/models add base model=x\r"); check("ni pisar el de la configuración", wait(fd, s, "elige otro nombre"), s)
-send(fd, "/model\r"); check("/model enseña los que hay y empieza en el que se usa", wait(fd, s, "enter elige") and "› base" in s.text() and "falta NO_ESTA" in s.text(), s)
-send(fd, "\x1b"); check("esc cierra la lista", settle(lambda: not wait(fd, s, "enter elige", 0.2)), s)
-send(fd, "/model\r"); wait(fd, s, "enter elige"); send(fd, "\x1b[B"); check("las flechas mueven", wait(fd, s, "› otro"), s)
+# «enter elige» sale también en la lista de órdenes que se ofrece al teclear: se espera el título.
+send(fd, "/model\r"); check("/model enseña los que hay y empieza en el que se usa", wait(fd, s, "─ Modelo ─") and "› base" in s.text() and "falta NO_ESTA" in s.text(), s)
+send(fd, "\x1b"); check("esc cierra la lista", settle(lambda: not wait(fd, s, "─ Modelo ─", 0.2)), s)
+send(fd, "/model\r"); wait(fd, s, "─ Modelo ─"); send(fd, "\x1b[B"); check("las flechas mueven", wait(fd, s, "› otro"), s)
 send(fd, "\r"); check("enter lo elige y se ve en el borde", wait(fd, s, "modelo: otro (fake-2)") and wait(fd, s, "─ otro (fake-2) ─"), s)
 send(fd, "con el otro\r"); check("y se usa, con su clave", wait(fd, s, "eco: con el otro") and asked() == "fake-2", s)
 send(fd, "/model sinclave\r"); check("a uno sin clave no cambia: la pide", wait(fd, s, "Pega la clave de") and "(NO_ESTA)" in s.text(), s); send(fd, "\x1b"); check("y si no se da, sigue el de antes", settle(lambda: not wait(fd, s, "Pega la clave", 0.2)) and "─ otro (fake-2) ─" in s.text(), s)

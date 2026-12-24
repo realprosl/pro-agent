@@ -1,13 +1,13 @@
 // GET /api/sessions: el historial para otros programas. Lo usan el plugin history y pro-agent-server.
 import { Database, Row, Value } from "sqlite/sqlite";
 import { Asked, isNumber, limitOf, list, object, problem, quoted, reply } from "../api/reply";
-import { matchOf } from "./store";
+import { folderPath, matchOf } from "./store";
 
 const fields: string = "session.id AS id, title, folder, path, input, output, strftime('%Y-%m-%dT%H:%M:%SZ', started / 1000, 'unixepoch') AS started, strftime('%Y-%m-%dT%H:%M:%SZ', updated / 1000, 'unixepoch') AS updated";
 
 function sessionJson(row: Row, more: string[][]): string {
   const known: string = row.getText("path");
-  return object([["id", row.getText("id")], ["project", quoted(known.length > 0 ? known : row.getText("folder").replaceAll("_", "/"))], ["title", quoted(row.getText("title"))], ["started", quoted(row.getText("started"))], ["updated", quoted(row.getText("updated"))],
+  return object([["id", row.getText("id")], ["project", quoted(known.length > 0 ? known : folderPath(row.getText("folder")))], ["title", quoted(row.getText("title"))], ["started", quoted(row.getText("started"))], ["updated", quoted(row.getText("updated"))],
     ["input_tokens", row.getText("input")], ["output_tokens", row.getText("output")], ...more]);
 }
 

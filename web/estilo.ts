@@ -28,6 +28,7 @@ body{padding:0}
 .entrada{background:var(--ui-surface);border-radius:1rem}
 .entrada .ui-row{align-items:center}
 .entrada .ui-input{background:none;border:0;outline:none;padding:.35rem .3rem;font-size:1.05em}
+.entrada .clip,.entrada .clip:hover{background:none;padding:.3rem .5rem;font-size:1.1em}
 .entrada .ui-picker{padding:.3rem .5rem;font-size:1.1em}
 .entrada .ui-title{padding-top:.5rem;font-size:.85em}
 .eleccion{border-radius:1rem;background:var(--ui-surface)}

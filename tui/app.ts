@@ -1,5 +1,5 @@
 // El componente raíz: reparte la pantalla y sus atajos generales.
-import { View, component, useEffect, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
+import { AudioEvent, View, component, useAudio, useEffect, useKey, useScreenSize, useUnmount, Column, Layers, Row } from "easy-ui/ui";
 import { Marco } from "./componentes/marco";
 import { Conversacion } from "./componentes/conversacion";
 import { Abajo } from "./componentes/abajo";
@@ -12,6 +12,7 @@ import { runCommand } from "./commands";
 import { cancelProcess } from "./proc";
 import { stopWorkers } from "./workers";
 import { ask } from "./actions";
+import { heard, screenFacts } from "./listen";
 import { closeSuggestions } from "./completion";
 import { choosing, cancelChoice } from "./choice";
 import { Shortcut, pluginKeys, shortcuts } from "./registry";
@@ -22,6 +23,7 @@ import { sidebar, useMainWidth } from "./subagents";
 
 // Los atajos que valen en las dos pantallas.
 export function useAtajos(): void {
+  useAudio((event: AudioEvent) => { heard(event); });
   useKey("ctrl+o", () => { expanded.set(!expanded.peek()); });
   useKey("ctrl+b", () => { sidebar.set(!sidebar.peek()); });
   // Primero, lo que tenga entre manos un plugin.
@@ -30,7 +32,7 @@ export function useAtajos(): void {
     else if (phase.peek() != "confirm" && closeSuggestions()) return;
     else if (ask("key:escape", "") == false) abort();
   });
-  for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, ""); });
+  for (const key of pluginKeys.get()) useKey(key, () => { ask(`key:${key}`, screenFacts()); });
   for (const key of shortcuts().map((s: Shortcut): string => s.key)) useKey(key, () => { pressShortcut(key); });
 }
 

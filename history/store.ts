@@ -94,6 +94,22 @@ export function titleOf(text: string): string {
   return (text.startsWith(summaryStart) ? "(sigue) " : "") + (letters.length <= 90 ? rows[0] : letters.slice(0, 89).join("") + "…");
 }
 
+/** La ruta de una carpeta de sesiones, que lleva "_" donde iban las "/": entre las posibles, la que existe. */
+export function folderPath(folder: string): string {
+  const found: string = existing("", folder.split("_"), 1);
+  return found.length > 0 ? found : folder.replaceAll("_", "/");
+}
+function existing(base: string, parts: string[], from: number): string {
+  if (from >= parts.length) return base;
+  let name: string = "";
+  for (let i = from; i < parts.length; i++) {
+    name = i == from ? parts[i] : name + "_" + parts[i];
+    if (name.length == 0 || existsSync(base + "/" + name) == false) continue;
+    const found: string = existing(base + "/" + name, parts, i + 1);
+    if (found.length > 0) return found;
+  }
+  return "";
+}
 export function folderOf(path: string): string { const parts: string[] = path.split("/"); return parts.length > 1 ? parts[parts.length - 2] : ""; }
 /** Cuándo empezó: es el nombre del fichero. */
 export function startOf(path: string): number { const parts: string[] = path.split("/"); const n: number = parseInt(parts[parts.length - 1].split(".")[0]); return n > 0 ? n : 0; }

@@ -94,6 +94,30 @@ export function recordAndTranscribe(s: Settings, stop: string): void {
   rmSync(folder, { recursive: true });
 }
 
+/** Solo graba, para mandárselo a un pro-agent de otro equipo (connect/main.ts): acaba con "file <carpeta>". */
+export function recordOnly(s: Settings, stop: string, limit: number): void {
+  const record: string = recorder(s);
+  if (record.length == 0) { print("error no hay con qué grabar: instala pulseaudio-utils (parecord) o pipewire (pw-record)"); return; }
+  mkdirSync(voiceFolder(), { recursive: true });
+  const made = spawnSync("mktemp", ["-d", voiceFolder() + "/grabando-XXXXXX"]);
+  if (made.status != 0) { print("error no se puede escribir en " + voiceFolder()); return; }
+  const folder: string = made.stdout.trim();
+  if (listen(s, stop, folder, record, limit)) print("file " + folder); else rmSync(folder, { recursive: true });
+}
+
+/** Transcribe un WAV que ha llegado de otro equipo, y lo borra. Dice lo mismo que recordAndTranscribe. */
+export function transcribeFile(s: Settings, path: string): void {
+  const services: Service[] = chosenService(s);
+  mkdirSync(voiceFolder(), { recursive: true });
+  const made = spawnSync("mktemp", ["-d", voiceFolder() + "/grabando-XXXXXX"]);
+  if (made.status != 0) { rmSync(path); print("error no se puede escribir en " + voiceFolder()); return; }
+  const folder: string = made.stdout.trim();
+  if (spawnSync("mv", ["--", path, folder + "/dictado.wav"]).status != 0) print("error no se puede leer la grabación");
+  else if (services.length == 0) transcribe(s, folder);
+  else transcribeWith(services[0], s, folder);
+  rmSync(folder, { recursive: true });
+}
+
 // Deja lo dicho en `folder`/dictado.wav. false si no hay nada que transcribir (y ya ha dicho por qué).
 function listen(s: Settings, stop: string, folder: string, record: string, limit: number): boolean {
   const raw: string = folder + "/audio.wav";   // pw-record elige el formato por la extensión
