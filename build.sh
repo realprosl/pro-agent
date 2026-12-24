@@ -33,6 +33,12 @@ for src in "${files[@]}"; do
   fi
   name="$(basename "${src%.ts}")"
   # Los que se redibujan con cada trozo de respuesta o con cada tecla, optimizados: tardan más en compilar.
+  # Lleva SQLite, que trae código en C: sus opciones están en la configuración del proyecto.
+  if grep -q 'history/' "$src"; then
+    etsc build "$src" --config estatic.config.json --shared --release --binary "build/lib$name.$ext" --no-progress >/dev/null
+    echo "plugin: build/lib$name.$ext"
+    continue
+  fi
   case "$name" in conversation|prompt|agents) speed=--release ;; *) speed=$all ;; esac
   etsc build "$src" --shared $speed --alias easy-ui "$easy" --alias easy-tui "$easy" --alias whatsapp "$whatsapp" --binary "build/lib$name.$ext" --no-progress >/dev/null
   echo "plugin: build/lib$name.$ext"

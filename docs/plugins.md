@@ -17,7 +17,7 @@ servicios ofrece y pro-agent lo llama cuando hace falta uno. Todo lo que entra y
 
 | Servicio | Cuándo se llama | Responde |
 |---|---|---|
-| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>`, `choose\n<título>\n<registros>` (una lista para elegir: registros `option` con `<nombre>\n<la orden entera>\n<detalle>`), `attach\n<registros>` (los de `input:`, abajo: se adjunta a lo que se escribe), `callback\n<puerto>\n<ruta>\n<texto>` (espera a que el navegador vuelva a esa ruta de `127.0.0.1`; vuelve a llamar con el registro `callback`) o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit`, `go` con una ruta del servidor o los de abajo) |
+| `command:<nombre>` | el usuario escribe `/<nombre> …` | `done\n<texto>`, `send\n<mensaje para el modelo>`, `exec\n<segundos>\n<orden de shell>` (vuelve a llamar con el registro `result`), `open\n<ventana>`, `choose\n<título>\n<registros>` (una lista para elegir: registros `option` con `<nombre>\n<la orden entera>\n<detalle>`), `attach\n<registros>` (los de `input:`, abajo: se adjunta a lo que se escribe), `callback\n<puerto>\n<ruta>\n<texto>` (espera a que el navegador vuelva a esa ruta de `127.0.0.1`; vuelve a llamar con el registro `callback`) o `do\n<registros>` (`new`, `clear`, `compact`, `model`, `plugin`, `web`, `quit`, `resume` con el fichero de una sesión de este proyecto, `go` con una ruta del servidor o los de abajo) |
 | `tool:<nombre>` | el modelo usa la herramienta; la carga son sus argumentos en JSON (`field(carga, "x")`) | `done\n<resultado>` o `exec\n<segundos>\n<orden>` |
 | `panel:right:<nombre>` | pintar un panel en la barra derecha (`panel:bottom:` lo pone encima de la entrada) | `paintPanel(título, Componente, carga)` |
 | `panel:float:<nombre>` | pintar una ventana flotante; solo se ve tras `open`, y recibe las teclas | lo mismo, más los registros que quieras |
@@ -64,6 +64,7 @@ Un plugin con `hook:<evento>` se mete en lo que hace el núcleo. Van en el orden
 | `tool.done` | `tool`, `args`, `how`, `result`: ya ha acabado | nada, solo enterarse. `how`: `approved`, `allow`, `auto` o `denied` |
 | `shell.wrap` | `tool`, `args`, `how`, `command` | cambiar la orden de shell justo antes de ejecutarla, o impedirla |
 | `output.file` | `tool`, `path` | limpiar el fichero de una salida larga |
+| `session.record` | `session` (el fichero), `role`, `content`: se acaba de guardar en la sesión | nada, solo enterarse |
 | `prompt.system` | el prompt entero, sin registros | cambiarlo |
 | `session.compact` | las instrucciones para resumir, sin registros | cambiarlas o impedirlo |
 

@@ -30,10 +30,16 @@ export function appendToLast(text: string): void {
 export function dropLast(): void { entries.set(entries.peek().slice(0, -1)); }
 export function clearScreen(): void { entries.set(none); }
 
+// Quien quiere enterarse de lo que se guarda (el gancho session.record). Lo pone main.ts.
+let saved: (path: string, role: string, content: string) => void = (path: string, role: string, content: string): void => {};
+export function onSaved(tell: (path: string, role: string, content: string) => void): void { saved = tell; }
+
 function save(role: string, content: string): void {
   if (sessionFile.length == 0 || role == "system") return;
   const done = appendFileSync(sessionFile, record(role, content));
-  if (done.isOk() == false) { sessionFile = ""; addEntry("error", "no se puede guardar la sesión"); }
+  if (done.isOk() == false) { sessionFile = ""; addEntry("error", "no se puede guardar la sesión"); return; }
+  const tell = saved;
+  tell(sessionFile, role, content);
 }
 
 // Algo que se guarda con la sesión pero no ve el modelo.
@@ -144,7 +150,14 @@ export function resumeSession(systemPrompt: string): boolean {
   for (const name of found.value()) { if (name.endsWith(".log")) names.push(name); }
   if (names.length == 0) return false;
   names.sort();
-  const path: string = sessionDir + "/" + names[names.length - 1];
+  return resumeFile(systemPrompt, sessionDir + "/" + names[names.length - 1]);
+}
+
+/** Carga esa sesión, que tiene que ser de este proyecto. */
+export function resumeFile(systemPrompt: string, path: string): boolean {
+  const name: string = path.substring(sessionDir.length + 1);
+  if (sessionDir.length == 0 || path.startsWith(sessionDir + "/") == false || name.includes("/") || name.endsWith(".log") == false) return false;
+  usageNote = "";
   const data = readFileSync(path);
   if (data.isOk() == false) return false;
   const parsed = parseTranscript(data.value());

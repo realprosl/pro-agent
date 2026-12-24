@@ -5,9 +5,9 @@ import { spawnSync } from "estatic:child_process";
 import { parseInt } from "estatic:number";
 import { exit, go } from "easy-ui/ui";
 import { parseTranscript, record } from "../common";
-import { addEntry, clearScreen } from "./state";
+import { addEntry, clearScreen, sessionPath } from "./state";
 import { clearSubagents } from "./subagents";
-import { compact, phase, reset, runTask, submitSoon } from "./agent";
+import { compact, phase, reset, resume, runTask, submitSoon } from "./agent";
 import { takeRecords } from "./attachments";
 import { showWindow } from "./panels";
 import { openChoice } from "./choice";
@@ -75,7 +75,7 @@ export function runPlugin(name: string, args: string): void {
   // Y las que cuentan lo que hay, lo que hay.
   const known: string = name != "help" && name != "tools" ? "" : commandNames().map((c: string): string => record("command", c)).join("") + toolNames().split(", ").map((t: string): string => record("tool", t)).join("");
   toModels = false;
-  step(name, record("args", args) + extra + known);
+  step(name, record("args", args) + (name == "history" ? record("session", sessionPath()) : "") + extra + known);
   if (toModels) step("models", record("args", "") + availableModels());
 }
 
@@ -165,6 +165,7 @@ export function runOrders(records: string): void {
     else if (kind == "web") web();
     else if (kind == "model") model(values[i]);
     else if (kind == "new") reset();
+    else if (kind == "resume") resume(values[i]);
     else if (kind == "clear") { clearScreen(); clearSubagents(); }
     else if (kind == "compact") compact(values[i]);
     else if (kind == "plugin") pluginCommand(values[i]);

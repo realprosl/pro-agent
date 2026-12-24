@@ -33,8 +33,9 @@ import { phase, setUnattended, takeProposal } from "./agent";
 import { propose } from "./proposal";
 import { setSelf } from "./subagent";
 import { cleanOutputs } from "./output";
+import { tellSaved } from "./hooks";
 import { runHeadless } from "./headless";
-import { openSessions, sessionPath, stopSaving, newSession, resumeSession, resumedUsage, addEntry } from "./state";
+import { openSessions, sessionPath, stopSaving, onSaved, newSession, resumeSession, resumedUsage, addEntry } from "./state";
 import { setBasePrompt, refreshSystem } from "./system";
 import { restoreUsage, tickMinute } from "./usage";
 import { cancelProcess, checkDeadline, shareGroup } from "./proc";
@@ -216,6 +217,7 @@ setBasePrompt(system);
 system = refreshSystem();
 setRunner(runCommand);
 setProject(cwd, process.env["HOME"] ?? "");
+onSaved(tellSaved);
 openSessions((process.env["HOME"] ?? ".") + "/.pro-agent/sessions", cwd);
 if (resume && resumeSession(system)) {
   restoreUsage(resumedUsage());
