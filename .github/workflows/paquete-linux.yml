@@ -60,14 +60,14 @@ jobs:
           git -C "$RUNNER_TEMP/estatic_ts" checkout --quiet "$SHA"
           "$RUNNER_TEMP/estatic_ts/install.sh" --prefix "$HOME/etsc"
 
-  # Los plugins que haya, repartidos: cada máquina compila uno de cada seis. La última, pro-agent.
+  # Los plugins que haya, repartidos: cada máquina compila uno de cada seis. Aparte, pro-agent y Whisper.
   compilar:
     needs: etsc
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     strategy:
       matrix:
-        parte: [0, 1, 2, 3, 4, 5, programa]
+        parte: [0, 1, 2, 3, 4, 5, programa, whisper]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,7 +94,9 @@ jobs:
           export PATH="$HOME/etsc/bin:$PATH"
           etsc install
           mkdir -p build listo
-          if [ "$PARTE" = programa ]; then
+          if [ "$PARTE" = whisper ]; then
+            if [ -f voice/compilar-whisper.sh ]; then voice/compilar-whisper.sh listo/whisper; fi
+          elif [ "$PARTE" = programa ]; then
             etsc build --release --no-progress
             mv build/pro-agent listo/
           else

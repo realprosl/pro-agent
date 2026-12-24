@@ -31,6 +31,8 @@ curl -fsSL https://raw.githubusercontent.com/realprosl/pro-agent/main/descargar.
 - Tarda unos 6 minutos (unos 5 más si hay versión nueva de `etsc`); si ese commit ya estaba compilado, se descarga sin esperar. Para **actualizar**, `./descargar.sh` dentro de la carpeta. Conserva
   lo que hayas cambiado en `tui.conf`; si choca con lo nuevo, manda lo nuevo y lo tuyo queda en `tui.conf.antes`.
 - Para pedirlo, git tiene que poder escribir en el repositorio (https o ssh). Si no puede, dice qué botón pulsar en la web y espera.
+- Para dictar, trae Whisper ya compilado y descarga su modelo la primera vez (547 MB, en `~/.pro-agent/voice`). `--no-voice` lo evita, y
+  `/voice install` lo hace después.
 - `--publicado` descarga lo último que haya, sin compilar. Es lo mismo que
   `git clone --depth 1 -b linux-x64 https://github.com/realprosl/pro-agent`.
 - `--rama nombre` compila otra rama, para probarla antes de fusionarla (tiene que llevar ya esta action). Se publica en `linux-x64-nombre`.
@@ -377,7 +379,7 @@ voice gemini gemini-3.8-flash      # con otro modelo de ese servicio
 
 Lo que hace falta:
 
-1. Whisper lo prepara `install.sh`. Si no, `/voice install` compila [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y descarga el
+1. Whisper lo preparan `install.sh` y `descargar.sh` (`voice/preparar.sh`); el paquete ya lo trae compilado y solo baja el modelo. Si no, `/voice install` compila [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y descarga el
    modelo en `~/.pro-agent/voice`: `large-v3-turbo-q5_0` (547 MB). En un equipo lento, `/voice install small-q5_1` (181 MB) y
    `option voice_model small-q5_1` en `tui.conf`. Necesita git, cmake, un compilador de C++ y curl. Mientras tanto se ve qué está
    haciendo, cuánto lleva y el tiempo; `esc` lo cancela.

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Descarga pro-agent ya compilado para Linux x86 de 64 bits, listo para usar. Solo necesita git: se compila en
+# Descarga pro-agent ya compilado para Linux x86 de 64 bits, listo para usar. Solo necesita git (y curl, para el modelo de voz): se compila en
 # GitHub, en el momento de pedirlo, y si lo último ya estaba compilado se descarga sin esperar.
 #
 #   curl -fsSL https://raw.githubusercontent.com/realprosl/pro-agent/main/descargar.sh | bash
-#   ./descargar.sh [carpeta] [--rama nombre] [--publicado]
+#   ./descargar.sh [carpeta] [--rama nombre] [--publicado] [--no-voice]
 #
 #   carpeta          dónde dejarlo (./pro-agent; dentro de una ya descargada, ella misma)
 #   --rama nombre    otra rama en vez de main, para probarla
 #   --publicado      lo último que haya compilado, sin pedir nada
+#   --no-voice       sin el modelo de Whisper para dictar, que ocupa 547 MB (solo se descarga la primera vez)
 #
 # Pedir la compilación es subir la rama «compilar», así que git debe poder escribir en el repositorio (por
 # https o por ssh). Si no puede, se pide con un botón en la web. PRO_AGENT_REPO cambia el repositorio.
@@ -24,12 +25,13 @@ published() {
 exists() { [ -n "$(git ls-remote "$repo" "refs/heads/$1")" ]; }
 
 main() {
-  local folder="" branch=main latest=0 repo path tmp ready request wanted here pushed=0 url started
+  local folder="" branch=main latest=0 voice=1 repo path tmp ready request wanted here pushed=0 url started
   while [ $# -gt 0 ]; do
     case "$1" in
       --rama) [ $# -ge 2 ] || fail "falta el nombre de la rama"; branch="$2"; shift 2 ;;
       --publicado) latest=1; shift ;;
-      -*) fail "uso: descargar.sh [carpeta] [--rama nombre] [--publicado]" ;;
+      --no-voice) voice=0; shift ;;
+      -*) fail "uso: descargar.sh [carpeta] [--rama nombre] [--publicado] [--no-voice]" ;;
       *) folder="$1"; shift ;;
     esac
   done
@@ -111,6 +113,11 @@ main() {
     fi
   fi
   folder="$(cd "$folder" && pwd)"
+  # Whisper ya viene compilado; falta su modelo.
+  if [ "$voice" -eq 1 ] && [ -f "$folder/voice/preparar.sh" ]; then
+    say "Preparando el dictado"
+    "$folder/voice/preparar.sh" >&2 || say "No se ha podido; lo demás está listo. Para repetirlo, /voice install"
+  fi
   say "Listo ($(sed -n 's/^fuente \(.\{7\}\).*/\1/p' "$folder/PAQUETE")): $folder/build/pro-agent"
 }
 main "$@"
